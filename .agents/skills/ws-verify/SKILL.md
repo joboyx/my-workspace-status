@@ -213,3 +213,7 @@ Start without `--fake-forge`, on a fixture whose `origin` is a public repo. The 
 ## Features
 
 [features/README.md](features/README.md) lists every feature file in sweep order. Each file lists steps, the screen text to expect, and what counts as PASS. The forge files need the PR status visuals (six states, ref beside the glyph, `gc`, polling, toasts), the `prs-tab` checks need the PRs tab, PO3 needs the commit popovers, PS7, PS9 and PT7 need the outage toast and the header failure mark, and PS10 and PT12 to PT15 need the stacked PR chain (the stack position, stack-only rows); on an older build they are SKIP.
+
+## Learned gotchas
+
+When a step in this skill fails or misleads and you verify the fix in the same session, add one dated line here: the symptom, then the fix. When gotchas collect around one cause, fix the cause in the tool and delete them. The standing driver gotchas are in **wsctl loop**, **Gotchas**.
