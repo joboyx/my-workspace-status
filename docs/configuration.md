@@ -151,9 +151,9 @@ Discovery has two stages:
 | ------------- | --------------------------- | ---------------------- |
 | `1`           | direct children only        | `dotfiles`             |
 | `2`           | children + grandchildren    | `services/api`         |
-| `3` (default) | through great-grandchildren | `apps/web/packages/ui` |
+| `3` (default) | through great-grandchildren | `apps/web/ui`          |
 
-Nested repos under a parent repo are still discovered when depth allows (e.g. both `apps/web` and `apps/web/packages/ui`). Intermediate non-repo directories (like `packages`) are walked through. Values must be a positive integer; omit the key to keep the default of 3. Linked paths from `git worktree list` are not capped by `maxDepth` beyond “must be under cwd”.
+Nested repos under a parent repo are still discovered when depth allows (e.g. both `apps/web` and `apps/web/ui`). Intermediate non-repo directories (like `apps`) are walked through. Values must be a positive integer; omit the key to keep the default of 3. Linked paths from `git worktree list` are not capped by `maxDepth` beyond “must be under cwd”.
 
 ### `defaultBranches`
 

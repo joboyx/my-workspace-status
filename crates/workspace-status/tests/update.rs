@@ -25,13 +25,35 @@ fn temp_dir() -> PathBuf {
     fixture::unique_root("ws-update-e2e")
 }
 
+/// Write `body` to a new executable script at `path`.
+///
+/// The body goes to a sibling `<name>.body` file that is never run, and
+/// [`copy_executable`] makes the script from it.
 #[cfg(unix)]
 fn write_script(path: &Path, body: &str) {
+    let source = path.with_extension("body");
+    fs::write(&source, body).unwrap();
+    copy_executable(&source, path);
+}
+
+/// Copy `from` to a new executable file at `to`, through a `cp` child.
+///
+/// Linux refuses to exec a file while any process has it open for writing
+/// (`ETXTBSY`, "Text file busy"). A file this test process writes itself
+/// can stay open that way after the write: another test thread can fork
+/// while the write handle is open, and its child keeps a copy of the
+/// handle until that child execs. When `cp` writes the file, only `cp`
+/// ever holds a write handle, and it has exited before this returns.
+#[cfg(unix)]
+fn copy_executable(from: &Path, to: &Path) {
     use std::os::unix::fs::PermissionsExt;
-    fs::write(path, body).unwrap();
-    let mut perms = fs::metadata(path).unwrap().permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(path, perms).unwrap();
+    let status = Command::new("cp")
+        .arg(from)
+        .arg(to)
+        .status()
+        .expect("run cp");
+    assert!(status.success(), "cp {} {}", from.display(), to.display());
+    fs::set_permissions(to, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 #[test]
@@ -115,7 +137,7 @@ fn update_prefers_sibling_over_path() {
     fs::create_dir_all(&sibling_dir).unwrap();
     fs::create_dir_all(&decoy).unwrap();
     let dest = sibling_dir.join("workspace-status");
-    fs::copy(bin(), &dest).unwrap();
+    copy_executable(&bin(), &dest);
     write_script(
         &sibling_dir.join("workspace-status-update"),
         "#!/bin/sh\necho sibling\nexit 7\n",
@@ -206,7 +228,7 @@ impl UpdateCase {
         fs::create_dir_all(&bin_dir).unwrap();
         fs::create_dir_all(&work).unwrap();
         let app = bin_dir.join(name);
-        fs::copy(src, &app).unwrap();
+        copy_executable(src, &app);
         let new_version = dir.join("new-version");
         write_script(
             &new_version,
