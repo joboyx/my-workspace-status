@@ -1,6 +1,39 @@
-# <img src="docs/images/icon.svg" alt="workspace-status icon: three repo rows on a dark tile, each ending in a sync mark: a grey check, a green up arrow and a red down arrow" width="48" height="48" align="absmiddle"> workspace-status
+<p align="center">
+  <img src="docs/images/icon.svg" alt="workspace-status icon: three repo rows on a dark tile, each ending in a sync mark: a grey check, a green up arrow and a red down arrow" width="96" height="96">
+</p>
 
-Git status for every repo and worktree under the current directory, in one TUI.
+<h1 align="center">workspace-status</h1>
+
+<p align="center"><strong>Git status for every repo and worktree under the current directory, in one TUI.</strong></p>
+
+<p align="center">A terminal UI (TUI) for multi-repo git status that shows every repository and git worktree in a folder in one tree, with diffs, a commit graph, staging, stash, fetch, pull and branch checkout. The <code>ws</code> command also prints the same snapshot as plain text or JSON for scripts and AI coding agents.</p>
+
+<p align="center">
+  <a href="https://github.com/joboyx/my-workspace-status/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/joboyx/my-workspace-status/test.yml?branch=main&label=CI" alt="CI status"></a>
+  <a href="https://github.com/joboyx/my-workspace-status/releases/latest"><img src="https://img.shields.io/github/v/release/joboyx/my-workspace-status?label=release" alt="Latest release"></a>
+  <a href="https://github.com/joboyx/my-workspace-status/releases"><img src="https://img.shields.io/github/downloads/joboyx/my-workspace-status/total?label=downloads" alt="Total downloads of the release archives"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache 2.0"></a>
+</p>
+
+<p align="center">
+  <a href="#install"><img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-555.svg" alt="Platform: Linux, macOS and Windows"></a>
+  <a href="https://ratatui.rs"><img src="https://img.shields.io/badge/Rust-Ratatui%20TUI-dea584.svg?logo=rust&logoColor=white" alt="Rust Ratatui TUI"></a>
+  <a href="docs/configuration.md#pull-request-badges"><img src="https://img.shields.io/badge/PR%20status-GitHub%20%C2%B7%20GitLab-6f42c1.svg" alt="Pull request status from GitHub and GitLab"></a>
+  <a href="#agents"><img src="https://img.shields.io/badge/output-TUI%20%C2%B7%20plain%20%C2%B7%20JSON-2ea44f.svg" alt="Output: TUI, plain text and JSON"></a>
+</p>
+
+<p align="center">
+  <a href="#install"><strong>Install</strong></a> ·
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#workspace-config">Config</a> ·
+  <a href="#agents">Agents</a> ·
+  <a href="#faq">FAQ</a>
+</p>
+
+![The workspace-status TUI on a demo workspace. The left pane is a tree of repos, linked worktrees and dirty files; the cursor moves down the dirty files with j and k. The right pane follows the cursor: the diff of the focused file, or the commit graph when a folder is focused.](docs/images/01-tree-diff.gif)
+
+## Why
 
 Cursor and VS Code's source control pane is fine for one repo. It falls apart once you have a folder full of them. Worktrees make that worse: same project, three checkouts, three half-finished agent branches, and the SCM view is just a pile of files with no sense of which tree you are in.
 
@@ -8,11 +41,19 @@ This is the glance I wanted instead. Left pane is the workspace tree (repos, wor
 
 `ws` on a TTY opens that. `--plain` and `--json` print the same snapshot if an agent is calling it.
 
+## Features
+
+- **Every repo in one tree.** `ws` finds the git repos under the current folder (3 levels deep by default) and shows each repo, its linked worktrees and its dirty files in one tree.
+- **Diff and graph side by side.** The right pane shows the diff of the focused file, or the commit graph of the focused repo with merges and stashes. Enter a commit to list its files. At 100 columns or more the diff turns side by side.
+- **Git actions without leaving the tree.** Stage, unstage, revert, stash, fetch, pull, push, check out or create a branch, merge a commit, and remove a linked worktree. Writes that lose work ask `y` / `n` first.
+- **Stays live.** The TUI polls local git every 3 seconds and runs `git fetch` in the background every 5 minutes. Changed rows flash.
+- **Pull request status.** A branch with an open or merged GitHub pull request or GitLab merge request shows its state (CI failed, CI running, draft, in review, ready to merge, merged). The PRs tab lists them all. Lookups use your own `gh` and `glab` logins.
+- **Compare, browse and search.** Compare tabs diff a checkout against a branch or a commit. Quick Open (`Ctrl-p`) finds a file, `Ctrl-f` searches file text, and `:` opens the command palette.
+- **Review marks.** Space marks a file as reviewed, so you can work through a large change set file by file.
+- **Built for scripts and agents.** `--plain` and `--json` print the same workspace snapshot with no TTY. `--fetch`, `--pull` and `--default-branch` update every repo from the command line.
+- **26 themes.** 13 dark themes, each with a light twin that matches the terminal background. The mouse is optional: keys work without it.
+
 ## Screenshots
-
-**Tree + diff** — `j` / `k` through dirty files. The right pane follows the cursor: diff on a file, graph on a folder.
-
-![Tree and file diff](docs/images/01-tree-diff.gif)
 
 **Git graph** — merge joins and the stash diamond `◇`. Enter a commit to list its files.
 
@@ -187,9 +228,27 @@ Known limits: macOS PageUp needs the terminal to deliver the key (`Fn+Up` / mapp
 
 Several graph features — including checkout confirm when a local branch is out of sync with `origin/*` — are inspired by [Git Graph](https://github.com/mhutchie/vscode-git-graph) (mhutchie, VS Code).
 
+## FAQ
+
+### How do I see the git status of many repositories at once?
+
+Run `ws` in the folder that holds them. It finds every git repo up to 3 levels below that folder (`maxDepth` changes the depth) and shows them in one tree. `ws app vendor-docs` limits the view to the repos you name.
+
+### Does it show git worktrees?
+
+Yes. Each linked worktree under the folder shows under its repo with `🔗`, with its own branch, dirty files and graph. `W` removes a linked worktree after a confirm.
+
+### How do I use it from a script or an AI coding agent?
+
+Pass `--plain` for text or `--json` for JSON on every run. Without them, `ws` on a TTY opens the TUI and waits for keys. Both flags print the same workspace snapshot; see [docs/snapshot.md](./docs/snapshot.md).
+
+### Why do I see boxes instead of icons?
+
+The TUI uses Nerd Font glyphs. Use a Nerd Font in your terminal (see [Nerd Font](#nerd-font)), or set `WS_STATUS_GLYPHS=ascii` for plain markers. `ws doctor` prints sample glyphs, so you can see whether your font draws them.
+
 ## Contributing
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md). Local checks are `cargo test --workspace`.
+See [CONTRIBUTING.md](./CONTRIBUTING.md). Report bugs and ideas in [Issues](https://github.com/joboyx/my-workspace-status/issues). Local checks are `cargo test --workspace`.
 
 ## Development
 
