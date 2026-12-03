@@ -19,7 +19,7 @@ Conventions and the sweep order: [README.md](README.md). Rows of the demo fixtur
 ## TN1 `j` / `k` move one row per press
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS doctor
@@ -44,7 +44,7 @@ Expect: each `wait` is ok; on `tn1-auth` the focus bar is on the `auth.ts` row (
 ## TN2 `Enter` focuses the diff, `Esc` comes back
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS key j j j
@@ -65,7 +65,7 @@ Expect on `tn2-diff-focus`: the focus bar `▌` is on the first diff line (`UNST
 ## TN3 Folds: `h` / `l` on a folder, `z` on a checkout
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS key j

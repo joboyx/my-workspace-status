@@ -1,5 +1,5 @@
 ---
-name: verify-workspace-status
+name: ws-verify
 description: Prove a workspace-status change works. Picks the test layer that proves a claim, then drives the real TUI of this checkout in an isolated tmux run with the wsctl controller (JSON output), offline with fake gh and glab answers or live against public repos, and saves screen captures as proof. Use when verifying a TUI, PR badge, PRs tab or forge change, reproducing a bug with evidence, or before you report a UI change done.
 ---
 
@@ -45,7 +45,7 @@ Before a repro or a sweep, report the five capabilities and stop (fail closed) w
 ## wsctl loop
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start                         # build, seed docs/demo.md § Workspace, launch 160x45; prints the run
 $WS doctor                        # every check ok, or stop and report
 $WS key j                         # one key per write
@@ -177,7 +177,7 @@ The driver points the seeded repos at made-up remotes, so the app finds a forge:
 | `services/api` | `https://gitlab.com/acme/services/api.git` | `feature/rate-limit` |
 | `lib` | local path, no forge | `main` |
 
-Scenario sets live in `.agents/skills/verify-workspace-status/scenarios/`. Apply sets with `scenario` before `launch` (the first lookup runs at launch) or later to swap an answer; then press `r` on the checkout (or on the workspace row, which reloads every checkout), or wait for a poll.
+Scenario sets live in `.agents/skills/ws-verify/scenarios/`. Apply sets with `scenario` before `launch` (the first lookup runs at launch) or later to swap an answer; then press `r` on the checkout (or on the workspace row, which reloads every checkout), or wait for a poll.
 
 | Set | Answer |
 | --- | --- |

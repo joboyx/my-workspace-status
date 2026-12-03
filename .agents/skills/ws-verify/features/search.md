@@ -7,7 +7,7 @@ Conventions and the sweep order: [README.md](README.md). The keys follow the dem
 ## SR1 `/merger` Enter jumps to the checkout (clip 02)
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS doctor
@@ -30,7 +30,7 @@ Expect: while typing, the footer shows `SEARCH  merger▏   Enter arms query · 
 ## SR2 `/auth` Enter, then `n` wraps (clips 04 and 14)
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS key /
@@ -57,7 +57,7 @@ Expect: `Enter` moves from the `session.ts` cursor to the first match after it, 
 ## SR3 No match, then `Esc` clears (clip 12)
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS key /

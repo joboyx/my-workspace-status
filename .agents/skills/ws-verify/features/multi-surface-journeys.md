@@ -5,7 +5,7 @@ A journey drives one user path across several surfaces in one run and checks the
 ## MJ1 Tree → diff → graph (`Tab`) → commit files → back
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS doctor

@@ -13,7 +13,7 @@ Each run waits for the first diff (`STAGED`, the `session.ts` diff header) befor
 ## HR1 `.` is saved per workspace and restored on relaunch
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 RUN=$($WS start | jq -r .run)
 trap '$WS stop' EXIT
 $WS doctor

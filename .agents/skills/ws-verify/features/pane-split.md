@@ -29,7 +29,7 @@ awk 'NR == 2 { print index($0, " diff ") - 1 }' "$F"   # $F: evidence/NN-<name>.
 ## SP1 A wider terminal keeps the tree columns
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS doctor
@@ -55,7 +55,7 @@ Expect: at `160x45` the tree has 64 columns and the right pane 96. On `sp1-220` 
 ## SP2 Shrink, then grow: the tree gets its remembered width back
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS doctor
@@ -79,7 +79,7 @@ Expect: the 160-column launch gives a 64-column tree, and the resize to `220x45`
 ## SP3 `<` / `>` set the remembered width
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS doctor
@@ -105,7 +105,7 @@ The driver has no mouse drag (`scripts/verify-tui.sh mouse` sends `move`, `click
 ## SP4 A wide launch stops the tree at 80 columns
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start --size 300x45
 trap '$WS stop' EXIT
 $WS doctor

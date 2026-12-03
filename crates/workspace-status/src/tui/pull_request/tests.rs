@@ -2131,7 +2131,7 @@ fn stack_is_none_without_a_parent_or_a_child() {
 #[cfg(unix)]
 fn overlay_scenario_set(dir: &std::path::Path, set: &str) {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.agents/skills/verify-workspace-status/scenarios")
+        .join("../../.agents/skills/ws-verify/scenarios")
         .join(set);
     let status = std::process::Command::new("cp")
         .arg("-R")
