@@ -28,7 +28,7 @@ use std::process::{Child, Command, ExitStatus, Output, Stdio};
 #[cfg(unix)]
 use std::sync::atomic::AtomicPtr;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
-use std::sync::{mpsc, OnceLock};
+use std::sync::{mpsc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::file_index::paintable_line;
@@ -746,6 +746,17 @@ pub(crate) fn git_output_within(
     run_bounded(cmd, stdin, Some(limit), false)
 }
 
+/// Held while [`run_bounded`] starts git, so two git runs never start at
+/// the same time.
+///
+/// On macOS (no `pipe2`), std makes a child's stdio pipes with `pipe` and
+/// marks them close-on-exec in a second call. A git that another thread
+/// starts between those two calls inherits the pipe ends and keeps them
+/// open for as long as it runs. A long run (a `fetch`, a slow `status`)
+/// then holds the stdout of a short run open after that run's git exits,
+/// and the short run fails with `kept its output open`.
+static SPAWN_LOCK: Mutex<()> = Mutex::new(());
+
 /// The run behind [`git_output`] and [`git_output_within`]. `limit` `None`
 /// picks the limit from the argv. `restores_user_work` lets the run start
 /// while `ws` exits ([`check_may_start`]); the deadlines and the group
@@ -781,7 +792,10 @@ fn run_bounded(
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    let mut child = cmd.spawn()?;
+    let mut child = {
+        let _spawning = SPAWN_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        cmd.spawn()?
+    };
     let pgid = child.id();
     let tracked = TrackedGroup::register(pgid);
     // A stop that ran between the check above and the registration did not

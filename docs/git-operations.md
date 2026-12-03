@@ -46,6 +46,8 @@ GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAli
 
 If git exits but a process it started keeps stdout or stderr open, the runner kills git's process group after a short grace and returns git's real exit status. If the pipe still stays open, the error is `git <sub> exited but a process it started kept its output open`.
 
+Git runs start one at a time (`SPAWN_LOCK` in `git.rs`); after the start they run in parallel. On macOS, std makes a child's pipes in two steps (`pipe`, then close-on-exec), so a git that starts between those steps on another thread inherits the pipes of the other run. A long run (a `fetch`, a slow `status`) would then hold the output of a short run open, and the short run would fail with that error.
+
 **What callers see.** A timeout is a failure. It is never a hang and never a success.
 
 - `exec_git_checked` and `exec_git_stdout` return the error text above. `exec_git` returns `""`. `exec_git_status` returns `-1`.
