@@ -12,8 +12,9 @@
 //! care about, so a new field means one edit here, not one per test module.
 //! The app-state fixtures ([`app_state`], [`app_state_ascii`],
 //! [`app_state_of`], [`focus_state`]) build an [`AppState`] over those
-//! rows; [`put_cursor`], [`row_ids`], [`saved_focus`], and [`paint`] read
-//! or drive one.
+//! rows, and [`launch_settings`] points a real launch at temp stores;
+//! [`put_cursor`], [`row_ids`], [`saved_focus`], and [`paint`] read or
+//! drive one.
 //!
 //! [`panic_hook_lock`] serializes the tests that touch the process-wide
 //! panic hook or let a worker job panic.
@@ -202,6 +203,24 @@ pub fn saved_focus(app: &AppState) -> Option<String> {
         &app.ui_store_path,
         &crate::tui::workspace_store_id(&app.cwd),
     )
+}
+
+/// Launch settings with no config file and the viewed, comment, and
+/// UI-state stores in `dir` (`viewed.json`, `comments.json`,
+/// `ui-state.json`), so an [`AppState::launch`] reads and writes only
+/// there.
+pub fn launch_settings(dir: &Path) -> crate::settings::Settings {
+    let (viewed, comments, ui) = (
+        dir.join("viewed.json").display().to_string(),
+        dir.join("comments.json").display().to_string(),
+        dir.join("ui-state.json").display().to_string(),
+    );
+    crate::settings::Settings::resolve(&Default::default(), |key| match key {
+        "WS_STATUS_VIEWED_STORE" => Some(viewed.clone()),
+        "WS_STATUS_COMMENT_STORE" => Some(comments.clone()),
+        "WS_STATUS_UI_STORE" => Some(ui.clone()),
+        _ => None,
+    })
 }
 
 /// Paint `app` on a `cols` × 30 test terminal; the painted buffer.

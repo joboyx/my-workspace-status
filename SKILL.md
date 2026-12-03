@@ -92,7 +92,7 @@ Live TUI keymap (full overlay detail in [docs/configuration.md](./docs/configura
 | `Ctrl-p` / `F`                        | Quick Open in files mode (fuzzy go to file) |
 | `o`                                   | graph list or a highlighted repo / worktree: `o` opens the branch-focus overlay (filter, space toggles, Enter applies); `Ctrl-o` clears inside it |
 | `<` / `>`                             | narrow / widen the tree pane (session only) |
-| `.`                                   | show / hide hidden repos (view-mode; works whether the app started with `-a`)                                                                         |
+| `.`                                   | show / hide hidden repos (view-mode; works whether the app started with `-a`). Remembered per workspace root; `-a` shows them for that launch only |
 | Focus file                            | load diff (lazy)                                                                                                                                       |
 | `s` / `u` / `x`                       | stage / unstage / revert (`x` confirms; untracked deletes from disk). On a `V` highlight, `s` / `u` apply only that range, not the whole file           |
 | `S`                                   | stash menu (Shift+s; `s` stays stage)                                                                                                                  |

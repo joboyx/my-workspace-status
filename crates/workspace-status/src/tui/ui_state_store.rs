@@ -1,16 +1,18 @@
 //! Persist TUI view state (last-used theme, activity sparkline, commit
-//! message rows, ignore whitespace, tree focus per workspace) in a state
-//! file.
+//! message rows, ignore whitespace, tree focus and show hidden repos per
+//! workspace) in a state file.
 //!
 //! The theme that a palette `Theme: …` row sets, the activity sparkline
 //! toggle, the commit-message footer height a mouse drag sets, the
-//! last "ignore whitespace" diff setting, and the tree focus query of each
-//! workspace root are state, not config: they live in one JSON file
+//! last "ignore whitespace" diff setting, and the tree focus query and the
+//! "show hidden repos" toggle of each workspace root are state, not config:
+//! they live in one JSON file
 //! (`$XDG_STATE_HOME/my-workspace-status/ui-state.json`) and the user config
 //! file is never written. [`crate::settings::Settings`] loads it at launch;
 //! see [`super::theme::theme_id_from`] for the theme precedence. The tree
-//! focus has its own load and save ([`load_tree_focus`],
-//! [`save_tree_focus`]), keyed by [`super::viewed::workspace_store_id`].
+//! focus and the show-hidden toggle have their own loads and saves
+//! ([`load_tree_focus`], [`save_tree_focus`], [`load_show_hidden`],
+//! [`save_show_hidden`]), keyed by [`super::viewed::workspace_store_id`].
 //! So does the `gh` account cache of the PR lookups
 //! ([`load_pr_account_cache`], [`save_pr_account_cache`]).
 
@@ -35,23 +37,25 @@ const STORE_FILE_NAME: &str = "ui-state.json";
 /// On-disk shape:
 /// `{"version": 1, "theme": "<slug>", "activitySparkline": false,
 /// "commitMessageLines": 6, "ignoreWhitespace": true,
-/// "treeFocus": {"<workspace store id>": "<query>"}}`.
+/// "treeFocus": {"<workspace store id>": "<query>"},
+/// "showHidden": {"<workspace store id>": true}}`.
 ///
 /// `version` is required; `theme`, `activitySparkline`,
-/// `commitMessageLines`, `ignoreWhitespace`, and `treeFocus` are optional.
-/// An object with any other key (for example a config file that also has
-/// `version` and `theme`) is not a store: load ignores it and save leaves it
-/// unchanged. Save keeps the raw `theme` string and the raw
-/// `commitMessageLines`, `ignoreWhitespace`, and `treeFocus` JSON values, so
-/// an unknown slug or a bad value survives a save of another key.
-/// `commitMessageLines`, `ignoreWhitespace`, and `treeFocus` take any JSON
-/// value here: a bad value is only that key unset
-/// ([`saved_commit_msg_lines`], [`saved_ignore_whitespace`],
-/// [`saved_tree_focus`]), never the whole file foreign. `treeFocus` maps a
-/// workspace store id to its raw focus query; a bad entry is only that
-/// workspace unset. `prAccountCache` maps `host/owner` to the `gh` login
-/// that last could see that owner's repos ([`load_pr_account_cache`]); it
-/// holds no token.
+/// `commitMessageLines`, `ignoreWhitespace`, `treeFocus`, and `showHidden`
+/// are optional. An object with any other key (for example a config file
+/// that also has `version` and `theme`) is not a store: load ignores it and
+/// save leaves it unchanged. Save keeps the raw `theme` string and the raw
+/// `commitMessageLines`, `ignoreWhitespace`, `treeFocus`, and `showHidden`
+/// JSON values, so an unknown slug or a bad value survives a save of
+/// another key. `commitMessageLines`, `ignoreWhitespace`, `treeFocus`, and
+/// `showHidden` take any JSON value here: a bad value is only that key
+/// unset ([`saved_commit_msg_lines`], [`saved_ignore_whitespace`],
+/// [`saved_tree_focus`], [`saved_show_hidden`]), never the whole file
+/// foreign. `treeFocus` maps a workspace store id to its raw focus query,
+/// and `showHidden` maps it to `true` (an absent entry is off); a bad entry
+/// is only that workspace unset. `prAccountCache` maps `host/owner` to the
+/// `gh` login that last could see that owner's repos
+/// ([`load_pr_account_cache`]); it holds no token.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct StoreFile {
@@ -66,6 +70,8 @@ struct StoreFile {
     ignore_whitespace: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tree_focus: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    show_hidden: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pr_account_cache: Option<serde_json::Value>,
 }
@@ -101,8 +107,56 @@ fn saved_ignore_whitespace(value: Option<&serde_json::Value>) -> Option<bool> {
 /// object and its entry for that id is a JSON string; any other value reads
 /// as not saved.
 fn saved_tree_focus(value: Option<&serde_json::Value>, workspace_id: &str) -> Option<String> {
-    let query = value?.as_object()?.get(workspace_id)?.as_str()?;
+    let query = workspace_entry(value, workspace_id)?.as_str()?;
     Some(query.to_string())
+}
+
+/// The saved show-hidden toggle of `workspace_id` when `showHidden` is a
+/// JSON object and its entry for that id is a JSON bool; any other value
+/// reads as not saved.
+fn saved_show_hidden(value: Option<&serde_json::Value>, workspace_id: &str) -> Option<bool> {
+    workspace_entry(value, workspace_id)?.as_bool()
+}
+
+/// The entry of `workspace_id` in a per-workspace key (`treeFocus`,
+/// `showHidden`) when that key is a JSON object; `None` otherwise.
+fn workspace_entry<'a>(
+    value: Option<&'a serde_json::Value>,
+    workspace_id: &str,
+) -> Option<&'a serde_json::Value> {
+    value?.as_object()?.get(workspace_id)
+}
+
+/// Set the entry of `workspace_id` in the per-workspace key `slot`
+/// (`treeFocus`, `showHidden`) and keep the entries of other workspaces.
+///
+/// `Some(entry)` inserts or replaces the entry; a `slot` that is not a JSON
+/// object is replaced by a new object. `None` removes the entry and drops
+/// the key when no entry is left; a `slot` that is not a JSON object is
+/// left as is.
+fn set_workspace_entry(
+    slot: &mut Option<serde_json::Value>,
+    workspace_id: &str,
+    entry: Option<serde_json::Value>,
+) {
+    match entry {
+        Some(entry) => {
+            let mut entries = match slot.take() {
+                Some(serde_json::Value::Object(entries)) => entries,
+                _ => serde_json::Map::new(),
+            };
+            entries.insert(workspace_id.to_string(), entry);
+            *slot = Some(serde_json::Value::Object(entries));
+        }
+        None => {
+            if let Some(serde_json::Value::Object(entries)) = slot.as_mut() {
+                entries.remove(workspace_id);
+                if entries.is_empty() {
+                    *slot = None;
+                }
+            }
+        }
+    }
 }
 
 /// The saved `commitMessageLines` when it is a JSON integer in
@@ -158,6 +212,15 @@ fn parse_store(bytes: &[u8]) -> Option<StoreFile> {
         .and_then(|value| serde_json::from_value::<StoreFile>(value).ok())
 }
 
+/// The store at `path` when it is readable, parses as this store, and has
+/// [`UI_STATE_STORE_VERSION`]; `None` otherwise.
+fn load_current_store(path: &Path) -> Option<StoreFile> {
+    fs::read(path)
+        .ok()
+        .and_then(|bytes| parse_store(&bytes))
+        .filter(|parsed| parsed.version == UI_STATE_STORE_VERSION)
+}
+
 /// Check the bytes of a present store file the way [`update_store`] does
 /// before a save: they must parse as this store (any version). `Err` says
 /// why a save would refuse the file and leave it unchanged. Read-only.
@@ -177,12 +240,9 @@ pub(crate) fn check_ui_state_bytes(bytes: &[u8]) -> Result<(), String> {
 /// `ignoreWhitespace` (not a bool) loads as not saved and keeps the other
 /// keys.
 pub fn load_ui_state(path: &Path) -> UiState {
-    let Some(parsed) = fs::read(path).ok().and_then(|bytes| parse_store(&bytes)) else {
+    let Some(parsed) = load_current_store(path) else {
         return UiState::default();
     };
-    if parsed.version != UI_STATE_STORE_VERSION {
-        return UiState::default();
-    }
     UiState {
         theme: parsed.theme.as_deref().and_then(parse_theme_id),
         activity_sparkline: parsed.activity_sparkline,
@@ -271,10 +331,7 @@ pub fn save_ignore_whitespace(path: &Path, on: bool) -> io::Result<()> {
 /// string, or when the query has no terms ([`TreeFocus::is_empty`]). A bad
 /// value never changes what the other keys load.
 pub fn load_tree_focus(path: &Path, workspace_id: &str) -> Option<String> {
-    let parsed = fs::read(path).ok().and_then(|bytes| parse_store(&bytes))?;
-    if parsed.version != UI_STATE_STORE_VERSION {
-        return None;
-    }
+    let parsed = load_current_store(path)?;
     saved_tree_focus(parsed.tree_focus.as_ref(), workspace_id)
         .filter(|query| !TreeFocus::parse(query).is_empty())
 }
@@ -291,23 +348,39 @@ pub fn load_tree_focus(path: &Path, workspace_id: &str) -> Option<String> {
 /// for the create, foreign-file, and lock rules.
 pub fn save_tree_focus(path: &Path, workspace_id: &str, query: Option<&str>) -> io::Result<()> {
     let query = query.filter(|q| !TreeFocus::parse(q).is_empty());
-    update_store(path, |file| match query {
-        Some(query) => {
-            let mut entries = match file.tree_focus.take() {
-                Some(serde_json::Value::Object(entries)) => entries,
-                _ => serde_json::Map::new(),
-            };
-            entries.insert(workspace_id.to_string(), query.into());
-            file.tree_focus = Some(serde_json::Value::Object(entries));
-        }
-        None => {
-            if let Some(serde_json::Value::Object(entries)) = file.tree_focus.as_mut() {
-                entries.remove(workspace_id);
-                if entries.is_empty() {
-                    file.tree_focus = None;
-                }
-            }
-        }
+    update_store(path, |file| {
+        set_workspace_entry(&mut file.tree_focus, workspace_id, query.map(Into::into));
+    })
+}
+
+/// The "show hidden repos" toggle (`.`) saved for the workspace root
+/// `workspace_id` (a [`super::viewed::workspace_store_id`]).
+///
+/// `Some(true)` when the workspace's `showHidden` entry is `true`. `None`
+/// when the file is missing, unreadable, foreign, or has another version
+/// (the [`load_ui_state`] rules), when `showHidden` is not a JSON object,
+/// when the workspace has no entry, or when its entry is not a JSON bool.
+/// Save never writes `false` ([`save_show_hidden`]), so `None` reads as off.
+/// A bad value never changes what the other keys load.
+pub fn load_show_hidden(path: &Path, workspace_id: &str) -> Option<bool> {
+    let parsed = load_current_store(path)?;
+    saved_show_hidden(parsed.show_hidden.as_ref(), workspace_id)
+}
+
+/// Persist the "show hidden repos" toggle (`.`) of the workspace root
+/// `workspace_id` (a [`super::viewed::workspace_store_id`]), and keep the
+/// other stored keys and the entries of other workspaces as they are.
+///
+/// `on` writes `true` as the workspace's `showHidden` entry. Off is the
+/// default, so `!on` removes the entry; when that leaves no entry, the
+/// `showHidden` key is dropped from the file. A `showHidden` value that is
+/// not a JSON object is replaced by a new object on a save of `true`, and
+/// left as is on a removal. The user config file is never written. See
+/// [`update_store`] for the create, foreign-file, and lock rules.
+pub fn save_show_hidden(path: &Path, workspace_id: &str, on: bool) -> io::Result<()> {
+    update_store(path, |file| {
+        let entry = on.then_some(serde_json::Value::Bool(true));
+        set_workspace_entry(&mut file.show_hidden, workspace_id, entry);
     })
 }
 
@@ -320,12 +393,9 @@ pub fn save_tree_focus(path: &Path, workspace_id: &str, query: Option<&str>) -> 
 /// segments) or whose value is not a non-empty string is dropped; keys are
 /// lower-cased.
 pub fn load_pr_account_cache(path: &Path) -> BTreeMap<String, String> {
-    let Some(parsed) = fs::read(path).ok().and_then(|bytes| parse_store(&bytes)) else {
+    let Some(parsed) = load_current_store(path) else {
         return BTreeMap::new();
     };
-    if parsed.version != UI_STATE_STORE_VERSION {
-        return BTreeMap::new();
-    }
     let Some(entries) = parsed.pr_account_cache.as_ref().and_then(|v| v.as_object()) else {
         return BTreeMap::new();
     };
@@ -626,7 +696,7 @@ mod tests {
     fn save_never_overwrites_a_file_that_is_not_the_store() {
         let (dir, path) = temp_store();
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let saves: [(&str, Save); 7] = [
+        let saves: [(&str, Save); 9] = [
             ("theme", |p| save_theme(p, ThemeId::Monokai)),
             ("sparkline", |p| save_activity_sparkline(p, true)),
             ("commit message lines", |p| save_commit_msg_lines(p, 6)),
@@ -635,6 +705,8 @@ mod tests {
                 save_tree_focus(p, "ws-a", Some("ABC-123"))
             }),
             ("tree focus clear", |p| save_tree_focus(p, "ws-a", None)),
+            ("show hidden", |p| save_show_hidden(p, "ws-a", true)),
+            ("show hidden off", |p| save_show_hidden(p, "ws-a", false)),
             ("PR account cache", |p| {
                 save_pr_account_cache(
                     p,
@@ -1078,6 +1150,170 @@ mod tests {
             assert_eq!(fs::read_to_string(&path).unwrap(), config, "{query:?}");
         }
         assert_eq!(load_tree_focus(&path, "ws-a"), None);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// The show-hidden toggle of each workspace root is its own entry: two
+    /// roots share one file, off removes only that root's entry, the last
+    /// off drops the `showHidden` key, and the other keys survive each
+    /// save (and a save of another key keeps the toggle).
+    #[test]
+    fn show_hidden_is_saved_per_workspace_root_and_keeps_the_other_keys() {
+        let (dir, path) = temp_store();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            "{\"version\":1,\"theme\":\"solarized\",\"activitySparkline\":true,\"commitMessageLines\":7,\"ignoreWhitespace\":true,\"treeFocus\":{\"ws-a\":\"ABC-123\"}}\n",
+        )
+        .unwrap();
+        assert_eq!(load_show_hidden(&path, "ws-a"), None, "absent key");
+
+        save_show_hidden(&path, "ws-a", true).unwrap();
+        assert_eq!(load_show_hidden(&path, "ws-a"), Some(true));
+        assert_eq!(load_show_hidden(&path, "ws-b"), None, "another root");
+        save_show_hidden(&path, "ws-b", true).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "{\n  \"version\": 1,\n  \"theme\": \"solarized\",\n  \"activitySparkline\": true,\n  \"commitMessageLines\": 7,\n  \"ignoreWhitespace\": true,\n  \"treeFocus\": {\n    \"ws-a\": \"ABC-123\"\n  },\n  \"showHidden\": {\n    \"ws-a\": true,\n    \"ws-b\": true\n  }\n}\n",
+            "unknown slug and the other keys kept as is"
+        );
+
+        save_theme(&path, ThemeId::Nord).unwrap();
+        save_ignore_whitespace(&path, false).unwrap();
+        save_tree_focus(&path, "ws-a", Some("billing")).unwrap();
+        assert_eq!(
+            load_show_hidden(&path, "ws-a"),
+            Some(true),
+            "other saves keep the toggle"
+        );
+        assert_eq!(load_tree_focus(&path, "ws-a").as_deref(), Some("billing"));
+        assert_eq!(
+            load_ui_state(&path),
+            UiState {
+                theme: Some(ThemeId::Nord),
+                activity_sparkline: true,
+                commit_msg_lines: Some(7),
+                ignore_whitespace: Some(false),
+            },
+            "a showHidden key does not change the view state"
+        );
+
+        save_show_hidden(&path, "ws-a", false).unwrap();
+        assert_eq!(load_show_hidden(&path, "ws-a"), None, "off removes it");
+        assert_eq!(
+            load_show_hidden(&path, "ws-b"),
+            Some(true),
+            "the other root keeps its toggle"
+        );
+        save_show_hidden(&path, "ws-b", false).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "{\n  \"version\": 1,\n  \"theme\": \"nord\",\n  \"activitySparkline\": true,\n  \"commitMessageLines\": 7,\n  \"ignoreWhitespace\": false,\n  \"treeFocus\": {\n    \"ws-a\": \"billing\"\n  }\n}\n",
+            "the last off drops the key"
+        );
+        save_show_hidden(&path, "ws-b", false).unwrap();
+        assert_eq!(load_show_hidden(&path, "ws-b"), None, "off of no entry");
+
+        let (fresh_dir, fresh) = temp_store();
+        save_show_hidden(&fresh, "ws-a", true).unwrap();
+        assert_eq!(
+            fs::read_to_string(&fresh).unwrap(),
+            "{\n  \"version\": 1,\n  \"activitySparkline\": false,\n  \"showHidden\": {\n    \"ws-a\": true\n  }\n}\n",
+            "a missing file (and its parent dirs) gets only the toggle"
+        );
+        let _ = fs::remove_dir_all(fresh_dir);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A `showHidden` that is not an object, or an entry that is not a
+    /// bool, loads as not saved; the other keys still load, the file is
+    /// not foreign, a save of another key keeps the bad value as is, a save
+    /// of `true` replaces it, and an off leaves a non-object as is.
+    #[test]
+    fn bad_show_hidden_is_unset_and_the_rest_still_loads() {
+        let (dir, path) = temp_store();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for bad in [
+            "true",
+            "\"ws-a\"",
+            "1",
+            "null",
+            "[\"ws-a\"]",
+            "{\"ws-a\":1}",
+            "{\"ws-a\":\"true\"}",
+            "{\"ws-a\":null}",
+            "{\"ws-a\":[true]}",
+        ] {
+            let body = format!(
+                "{{\"version\":1,\"theme\":\"nord\",\"activitySparkline\":true,\"treeFocus\":{{\"ws-a\":\"lib\"}},\"showHidden\":{bad}}}\n"
+            );
+            fs::write(&path, &body).unwrap();
+            assert_eq!(load_show_hidden(&path, "ws-a"), None, "{bad}");
+            assert_eq!(check_ui_state_bytes(body.as_bytes()), Ok(()), "{bad}");
+            assert_eq!(
+                load_ui_state(&path),
+                UiState {
+                    theme: Some(ThemeId::Nord),
+                    activity_sparkline: true,
+                    commit_msg_lines: None,
+                    ignore_whitespace: None,
+                },
+                "{bad}"
+            );
+            assert_eq!(
+                load_tree_focus(&path, "ws-a").as_deref(),
+                Some("lib"),
+                "{bad}"
+            );
+
+            save_activity_sparkline(&path, false).unwrap();
+            let kept = fs::read_to_string(&path).unwrap();
+            if bad == "null" {
+                assert!(!kept.contains("showHidden"), "{kept}");
+            } else {
+                let compact: String = kept.chars().filter(|c| !c.is_whitespace()).collect();
+                assert!(
+                    compact.contains(&format!("\"showHidden\":{bad}")),
+                    "{bad}: kept as is: {kept}"
+                );
+            }
+
+            save_show_hidden(&path, "ws-a", true).unwrap();
+            assert_eq!(load_show_hidden(&path, "ws-a"), Some(true), "{bad}");
+        }
+
+        fs::write(&path, "{\"version\":1,\"showHidden\":[\"ws-a\"]}\n").unwrap();
+        save_show_hidden(&path, "ws-a", false).unwrap();
+        let compact: String = fs::read_to_string(&path)
+            .unwrap()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        assert!(
+            compact.contains("\"showHidden\":[\"ws-a\"]"),
+            "an off leaves a non-object as is: {compact}"
+        );
+
+        fs::write(
+            &path,
+            "{\"version\":1,\"showHidden\":{\"ws-a\":7,\"ws-b\":true}}\n",
+        )
+        .unwrap();
+        assert_eq!(load_show_hidden(&path, "ws-a"), None);
+        assert_eq!(
+            load_show_hidden(&path, "ws-b"),
+            Some(true),
+            "a bad entry is only that workspace unset"
+        );
+
+        for body in [
+            "{\"version\":2,\"showHidden\":{\"ws-a\":true}}\n",
+            "{\"version\":1,\"showHidden\":{\"ws-a\":true},\"ignoredRepos\":[]}\n",
+            "{not json",
+        ] {
+            fs::write(&path, body).unwrap();
+            assert_eq!(load_show_hidden(&path, "ws-a"), None, "{body:?}");
+        }
         let _ = fs::remove_dir_all(dir);
     }
 

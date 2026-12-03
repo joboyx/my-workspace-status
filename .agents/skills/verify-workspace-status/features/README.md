@@ -9,17 +9,18 @@ One file per feature. Each file lists recipes with steps, the screen text to exp
 | 3 | [pane-split](pane-split.md) | The tree keeps a remembered column width: a wider terminal gives its extra columns to the right pane, a shrink clamps only the painted tree and a grow gives the columns back, `<` / `>` set the width, a wide launch stops at 80 columns | `wsctl` |
 | 4 | [search](search.md) | `/` search: `/merger` Enter (demo clip 02), `/auth` Enter `n` wraps (clips 04, 14), no match and `Esc` clears (clip 12) | `wsctl` |
 | 5 | [tree-focus](tree-focus.md) | Tree focus query: `*` feature focus (chip, `k/n wt`, outside row) and toggle, typed query with live preview and `Esc` restore, the four `Focus: …` palette rows, repo focus, the outside row opened, workspace-row `f` on the focused set, the focus restored on relaunch | `wsctl` |
-| 6 | [help-overlay](help-overlay.md) | `?` opens the key overlay over the panes, `Esc` closes it | `wsctl` |
-| 7 | [doctor](doctor.md) | `Doctor: setup checkup` from the palette: the four-count head, the terminal capability rows inside tmux (answered or unknown, never fail), the live wheel row (wheel → ok, Down arrow → warn, reset on a new open), `ws doctor` text report and exit 0 | `wsctl`, `wsctl run`, driver `mouse wheel` |
-| 8 | [json-snapshot](json-snapshot.md) | `--json` and `--plain` of the fixture, run headless with the run's isolation; the refused flags | `wsctl run` |
-| 9 | [tree-and-graph](tree-and-graph.md) | PR badges in the tree and the graph pane, the glyph column at wide and narrow widths, the graph chip | `scripts/verify-tui.sh` (fake forge) |
-| 10 | [pr-status](pr-status.md) | PR badge states on both forges, `gx` and `gc`, a scripted transition, a failing CLI, the lookup outage, the stack position, live recipe | `scripts/verify-tui.sh` (fake forge, live) |
-| 11 | [popovers](popovers.md) | The PR popover and the commit popovers by mouse hover and click | `scripts/verify-tui.sh` (fake forge, mouse) |
-| 12 | [prs-tab](prs-tab.md) | The PRs tab (`gp`): groups, detail, folds, actions, narrow layout, outage, empty state, stacked PR chains | `scripts/verify-tui.sh` (fake forge) |
-| 13 | [update](update.md) | The three update entry paths (`ws --update`, the startup prompt `y`, `ws-dev --update`): a new install starts the new version with the same args minus `--update`; no install prints and exits, or opens the current TUI after the prompt | `scripts/verify-tui.sh update` (fake updater) |
-| 14 | [multi-surface-journeys](multi-surface-journeys.md) | One user path across tree → diff → graph (`Tab`) → commit files → back | `wsctl` |
+| 6 | [hidden-repos](hidden-repos.md) | `.` shows and hides the hidden `notes` repo, saved per workspace root and restored on relaunch | `wsctl` |
+| 7 | [help-overlay](help-overlay.md) | `?` opens the key overlay over the panes, `Esc` closes it | `wsctl` |
+| 8 | [doctor](doctor.md) | `Doctor: setup checkup` from the palette: the four-count head, the terminal capability rows inside tmux (answered or unknown, never fail), the live wheel row (wheel → ok, Down arrow → warn, reset on a new open), `ws doctor` text report and exit 0 | `wsctl`, `wsctl run`, driver `mouse wheel` |
+| 9 | [json-snapshot](json-snapshot.md) | `--json` and `--plain` of the fixture, run headless with the run's isolation; the refused flags | `wsctl run` |
+| 10 | [tree-and-graph](tree-and-graph.md) | PR badges in the tree and the graph pane, the glyph column at wide and narrow widths, the graph chip | `scripts/verify-tui.sh` (fake forge) |
+| 11 | [pr-status](pr-status.md) | PR badge states on both forges, `gx` and `gc`, a scripted transition, a failing CLI, the lookup outage, the stack position, live recipe | `scripts/verify-tui.sh` (fake forge, live) |
+| 12 | [popovers](popovers.md) | The PR popover and the commit popovers by mouse hover and click | `scripts/verify-tui.sh` (fake forge, mouse) |
+| 13 | [prs-tab](prs-tab.md) | The PRs tab (`gp`): groups, detail, folds, actions, narrow layout, outage, empty state, stacked PR chains | `scripts/verify-tui.sh` (fake forge) |
+| 14 | [update](update.md) | The three update entry paths (`ws --update`, the startup prompt `y`, `ws-dev --update`): a new install starts the new version with the same args minus `--update`; no install prints and exits, or opens the current TUI after the prompt | `scripts/verify-tui.sh update` (fake updater) |
+| 15 | [multi-surface-journeys](multi-surface-journeys.md) | One user path across tree → diff → graph (`Tab`) → commit files → back | `wsctl` |
 
-Files 9 to 13 use the driver directly: 9 to 12 need `scenario`, `calls` and `mouse`, which `wsctl` leaves to the driver, and 13 needs `update`, the only command that runs an updater (a fake one). The shared prelude of 9 to 12 is **Setup** in [pr-status.md](pr-status.md); 13 needs none. File 7 is a `wsctl` file that calls the driver only for `mouse` (the run dir comes from `start`).
+Files 10 to 14 use the driver directly: 10 to 13 need `scenario`, `calls` and `mouse`, which `wsctl` leaves to the driver, and 14 needs `update`, the only command that runs an updater (a fake one). The shared prelude of 10 to 13 is **Setup** in [pr-status.md](pr-status.md); 14 needs none. File 8 is a `wsctl` file that calls the driver only for `mouse` (the run dir comes from `start`).
 
 ## Recipe conventions (wsctl files)
 

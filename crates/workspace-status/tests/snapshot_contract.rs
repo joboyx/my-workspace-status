@@ -73,10 +73,22 @@ fn user_config_home(workspace: &Path) -> PathBuf {
     dir
 }
 
-/// Drop a parent `WS_STATUS_WORKSPACE` and isolate the user config file.
+/// UI-state store path beside the workspace (under the test's temp root),
+/// so an operator `ui-state.json` cannot change the result. Not created.
+fn ui_store(workspace: &Path) -> PathBuf {
+    workspace
+        .parent()
+        .expect("workspace parent")
+        .join("state")
+        .join("ui-state.json")
+}
+
+/// Drop a parent `WS_STATUS_WORKSPACE`, and isolate the user config file
+/// and the UI-state store.
 fn isolate_env(cmd: &mut Command, workspace: &Path) {
     cmd.env_remove("WS_STATUS_WORKSPACE");
     cmd.env("XDG_CONFIG_HOME", user_config_home(workspace));
+    cmd.env("WS_STATUS_UI_STORE", ui_store(workspace));
 }
 
 fn run_json(workspace: &Path, args: &[&str]) -> serde_json::Value {
@@ -191,6 +203,39 @@ fn json_all_and_plain_all_include_hidden() {
 
     let plain = run_plain(&workspace, &["--plain", "--all"]);
     assert!(plain.contains("notes"));
+    let _ = fs::remove_dir_all(root);
+}
+
+/// The TUI's saved "show hidden repos" toggle never reaches `--json` or
+/// `--plain`: they show hidden repos only with `-a`, and leave the store
+/// byte-identical.
+#[test]
+fn json_and_plain_ignore_the_saved_show_hidden_toggle() {
+    let (root, workspace) = fixture();
+    let store = ui_store(&workspace);
+    fs::create_dir_all(store.parent().unwrap()).unwrap();
+    let body = format!(
+        "{{\n  \"version\": 1,\n  \"activitySparkline\": false,\n  \"showHidden\": {{\n    \"{}\": true\n  }}\n}}\n",
+        workspace_status::tui::workspace_store_id(&workspace)
+    );
+    fs::write(&store, &body).unwrap();
+
+    let snapshot = run_json(&workspace, &["--json"]);
+    assert_eq!(snapshot["showHidden"], false);
+    assert!(
+        !snapshot["repos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["repo"] == "notes"),
+        "hidden notes stays out of --json"
+    );
+    let plain = run_plain(&workspace, &["--plain"]);
+    assert!(
+        !plain.contains("notes"),
+        "hidden notes stays out of --plain"
+    );
+    assert_eq!(fs::read_to_string(&store).unwrap(), body, "byte-identical");
     let _ = fs::remove_dir_all(root);
 }
 

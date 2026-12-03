@@ -9492,17 +9492,7 @@ fn launch_takes_the_ui_store_path_and_its_sparkline() {
         "{\"version\": 1, \"theme\": \"nord\", \"activitySparkline\": true}\n",
     )
     .unwrap();
-    let (viewed_s, comments_s, ui_store_s) = (
-        dir.join("viewed.json").display().to_string(),
-        dir.join("comments.json").display().to_string(),
-        ui_store.display().to_string(),
-    );
-    let settings = Settings::resolve(&Default::default(), |key| match key {
-        "WS_STATUS_VIEWED_STORE" => Some(viewed_s.clone()),
-        "WS_STATUS_COMMENT_STORE" => Some(comments_s.clone()),
-        "WS_STATUS_UI_STORE" => Some(ui_store_s.clone()),
-        _ => None,
-    });
+    let settings = crate::testutil::launch_settings(&dir);
     let snapshot = build_workspace_snapshot(&[tree_repo()], &[], false, &[]);
     let app = AppState::launch(PathBuf::from("/tmp"), snapshot, &settings);
     assert_eq!(app.ui_store_path, ui_store);

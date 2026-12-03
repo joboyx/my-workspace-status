@@ -21,6 +21,7 @@ mod prs_tab;
 mod pull_request;
 mod remote_view;
 mod scroll_glide;
+mod show_hidden;
 mod summary;
 mod tab_park;
 mod whitespace;
@@ -1378,6 +1379,9 @@ impl AppState {
             state.ignore_whitespace = on;
         }
         state.open_background_fetch_store(settings.fetch_store.clone());
+        // Hidden repos first: the focus restore rebuilds the tree over the
+        // visible repos.
+        state.restore_show_hidden();
         state.restore_focus_query();
         // A checkout whose `git status` failed in the launch snapshot
         // starts the live-refresh outage at once.

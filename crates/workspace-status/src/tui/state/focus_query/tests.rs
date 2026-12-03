@@ -1,11 +1,10 @@
 use std::path::PathBuf;
 
 use super::*;
-use crate::settings::Settings;
 use crate::snapshot::build_workspace_snapshot;
 use crate::testutil::{
-    app_state, focus_state, focus_workspace_repos, paint, put_cursor, row_ids, saved_focus,
-    unique_dir,
+    app_state, focus_state, focus_workspace_repos, launch_settings, paint, put_cursor, row_ids,
+    saved_focus, unique_dir,
 };
 use crate::tui::ops::FocusScope;
 use crate::tui::status::StatusKind;
@@ -209,19 +208,8 @@ fn launch_with_saved(prefix: &str, query: Option<&str>) -> (AppState, PathBuf) {
     if let Some(query) = query {
         save_tree_focus(&ui_store, &workspace_store_id(&cwd), Some(query)).unwrap();
     }
-    let (viewed, comments, ui) = (
-        dir.join("viewed.json").display().to_string(),
-        dir.join("comments.json").display().to_string(),
-        ui_store.display().to_string(),
-    );
-    let settings = Settings::resolve(&Default::default(), |key| match key {
-        "WS_STATUS_VIEWED_STORE" => Some(viewed.clone()),
-        "WS_STATUS_COMMENT_STORE" => Some(comments.clone()),
-        "WS_STATUS_UI_STORE" => Some(ui.clone()),
-        _ => None,
-    });
     let snapshot = build_workspace_snapshot(&focus_workspace_repos(), &[], false, &[]);
-    (AppState::launch(cwd, snapshot, &settings), dir)
+    (AppState::launch(cwd, snapshot, &launch_settings(&dir)), dir)
 }
 
 #[test]
