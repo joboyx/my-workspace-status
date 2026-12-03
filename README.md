@@ -44,7 +44,7 @@ This is the glance I wanted instead. Left pane is the workspace tree (repos, wor
 ## Features
 
 - **Every repo in one tree.** `ws` finds the git repos under the current folder (3 levels deep by default) and shows each repo, its linked worktrees and its dirty files in one tree.
-- **Diff and graph side by side.** The right pane shows the diff of the focused file, or the commit graph of the focused repo with merges and stashes. Enter a commit to list its files. At 100 columns or more the diff turns side by side.
+- **Tree, diff and graph.** The right pane follows the tree cursor: the diff of the focused file, or the commit graph of the focused repo with merges and stashes. Enter a commit to list its files. When the diff pane is 100 columns or wider, the diff shows side by side (`<` / `>` resize the panes).
 - **Git actions without leaving the tree.** Stage, unstage, revert, stash, fetch, pull, push, check out or create a branch, merge a commit, and remove a linked worktree. Writes that lose work ask `y` / `n` first.
 - **Stays live.** The TUI polls local git every 3 seconds and runs `git fetch` in the background every 5 minutes. Changed rows flash.
 - **Pull request status.** A branch with an open or merged GitHub pull request or GitLab merge request shows its state (CI failed, CI running, draft, in review, ready to merge, merged). The PRs tab lists them all. Lookups use your own `gh` and `glab` logins.
@@ -236,7 +236,7 @@ Run `ws` in the folder that holds them. It finds every git repo up to 3 levels b
 
 ### Does it show git worktrees?
 
-Yes. Each linked worktree under the folder shows under its repo with `🔗`, with its own branch, dirty files and graph. `W` removes a linked worktree after a confirm.
+Yes. Each linked worktree under the folder shows under its repo with a link icon (`🔗` in `--plain`), with its own branch, dirty files and graph. `W` removes a linked worktree after a confirm.
 
 ### How do I use it from a script or an AI coding agent?
 
