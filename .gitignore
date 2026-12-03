@@ -12,8 +12,12 @@ tmp/
 !.agents/
 !.claude/
 
-# Agent local settings (.claude/settings.json and .claude/skills stay tracked)
-.claude/settings.local.json
+# Of .claude/, only the shared settings, the hooks and the skills link stay
+# tracked; local Claude Code state (settings.local.json, worktrees, memory) stays ignored.
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
+!.claude/skills
 .cursor/
 
 # Editor / OS
