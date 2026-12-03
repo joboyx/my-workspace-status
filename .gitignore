@@ -11,6 +11,7 @@ tmp/
 !AGENTS.md
 !.agents/
 !.claude/
+.claude/worktrees/
 
 # Of .claude/, only the shared settings, the hooks and the skills link stay
 # tracked; local Claude Code state (settings.local.json, worktrees, memory) stays ignored.
