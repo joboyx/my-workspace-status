@@ -11,10 +11,9 @@ use std::time::Instant;
 
 use super::super::action::Effect;
 use super::super::status::StatusMessage;
-use super::super::tree::{default_folds, flatten_with};
 use super::super::ui_state_store::{load_show_hidden, save_show_hidden};
 use super::super::viewed::workspace_store_id;
-use super::{initial_cursor, persist_failed_status, tree_signatures, AppState};
+use super::{initial_cursor, persist_failed_status, AppState};
 
 /// Status after `.` shows hidden repos, and after a launch restores it.
 const SHOWING_HIDDEN: &str = "showing hidden repos";
@@ -64,11 +63,8 @@ impl AppState {
         }
         self.show_hidden = true;
         self.snapshot.show_hidden = true;
-        self.tree = self.visible_tree();
-        self.folds = default_folds(&self.tree);
-        self.rows = flatten_with(&self.tree, &self.folds, self.ascii);
+        self.rebuild_tree_with_default_folds();
         self.cursor = initial_cursor(&self.rows);
-        self.signatures = tree_signatures(&self.tree, &self.file_facts);
         self.status.offer_info(SHOWING_HIDDEN);
     }
 }
