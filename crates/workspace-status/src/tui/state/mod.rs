@@ -21,6 +21,7 @@ mod prs_tab;
 mod pull_request;
 mod remote_view;
 mod scroll_glide;
+mod show_hidden;
 mod summary;
 mod tab_park;
 mod whitespace;
@@ -1378,6 +1379,9 @@ impl AppState {
             state.ignore_whitespace = on;
         }
         state.open_background_fetch_store(settings.fetch_store.clone());
+        // Hidden repos first: the focus restore rebuilds the tree over the
+        // visible repos.
+        state.restore_show_hidden();
         state.restore_focus_query();
         // A checkout whose `git status` failed in the launch snapshot
         // starts the live-refresh outage at once.
@@ -1611,12 +1615,8 @@ impl AppState {
         if let Some(tree) = defaults.tree {
             if tree != self.tree_mode {
                 self.tree_mode = tree;
-                self.tree = self.visible_tree();
-                self.folds = default_folds(&self.tree);
-                self.rows = flatten_with(&self.tree, &self.folds, self.ascii);
+                self.rebuild_tree_with_default_folds();
                 self.cursor = initial_cursor(&self.rows);
-                self.signatures = tree_signatures(&self.tree, &self.file_facts);
-                self.tree_ghosts.clear();
             }
         }
         if let Some(commit_tree) = defaults.commit_tree {
@@ -2743,18 +2743,27 @@ impl AppState {
         self.restore_focus_after_tree_rebuild(focus_id);
     }
 
+    /// Rebuild the tree from the snapshot with the default folds: tree,
+    /// folds, rows, signatures, and no tree ghosts.
+    ///
+    /// The cursor is left to the caller: a launch puts it on
+    /// [`initial_cursor`], the `t` toggle keeps the focused row.
+    pub(super) fn rebuild_tree_with_default_folds(&mut self) {
+        self.tree = self.visible_tree();
+        self.folds = default_folds(&self.tree);
+        self.rows = flatten_with(&self.tree, &self.folds, self.ascii);
+        self.signatures = tree_signatures(&self.tree, &self.file_facts);
+        self.tree_ghosts.clear();
+    }
+
     fn toggle_tree_mode(&mut self) -> Effect {
         if self.in_commit_drill() {
             return self.toggle_commit_tree_mode();
         }
         let previous_id = self.focused_row().map(|row| row.id.clone());
         self.tree_mode = !self.tree_mode;
-        self.tree = self.visible_tree();
-        self.folds = default_folds(&self.tree);
-        self.rows = flatten_with(&self.tree, &self.folds, self.ascii);
+        self.rebuild_tree_with_default_folds();
         self.restore_focus_after_tree_rebuild(previous_id);
-        self.signatures = tree_signatures(&self.tree, &self.file_facts);
-        self.tree_ghosts.clear();
         self.status = if self.tree_mode {
             "Directory tree".into()
         } else {

@@ -64,7 +64,8 @@ capabilities only when stdin and stdout are both a TTY. To filter a repo\n\
 named doctor, pass ./doctor."
 )]
 struct Cli {
-    /// Include hidden repos (`hiddenPaths`). Never includes `ignoredPaths`.
+    /// Include hidden repos (`hiddenPaths`) for this launch; the TUI's saved
+    /// `.` value is left as is. Never includes `ignoredPaths`.
     #[arg(short = 'a', long = "all")]
     all: bool,
 
