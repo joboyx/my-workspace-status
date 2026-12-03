@@ -7,8 +7,18 @@ tmp/
 # Local git worktrees
 .worktrees/
 
-# Agent local settings (.claude/settings.json and .claude/skills stay tracked)
-.claude/settings.local.json
+# Agent harness files stay tracked, even when a global ignore lists them
+!AGENTS.md
+!.agents/
+!.claude/
+.claude/worktrees/
+
+# Of .claude/, only the shared settings, the hooks and the skills link stay
+# tracked; local Claude Code state (settings.local.json, worktrees, memory) stays ignored.
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
+!.claude/skills
 .cursor/
 
 # Editor / OS

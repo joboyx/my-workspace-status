@@ -14,7 +14,7 @@ On a build without the capability rows (a head with three counts), D1 to D4 are 
 ## D1 The palette opens the Doctor, the head has four counts
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start --size 160x70
 trap '$WS stop' EXIT
 $WS doctor
@@ -39,7 +39,7 @@ Expect on `d1-open`: the boxed dialog with the title `Doctor · setup checkup`, 
 ## D2 The capability rows show tmux's answers or unknown, never fail
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start --size 160x70
 trap '$WS stop' EXIT
 $WS doctor
@@ -86,7 +86,7 @@ Expect on `d2-caps`: the six rows after `Mouse wheel (live test)`, in this order
 ## D3 A wheel report over the dialog turns the live wheel row ok
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 V=scripts/verify-tui.sh
 RUN=$($WS start --size 160x70 | jq -r .run)
 trap '$WS stop' EXIT
@@ -116,7 +116,7 @@ Expect on `d3-before`: `?    Mouse wheel (live test)` with `Scroll the mouse whe
 The wheel result stays while the Doctor is open (later arrow keys do not downgrade it) and resets when the Doctor opens again. So this recipe scrolls first, closes, opens the Doctor again, and presses Down.
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 V=scripts/verify-tui.sh
 RUN=$($WS start --size 160x70 | jq -r .run)
 trap '$WS stop' EXIT
@@ -168,7 +168,7 @@ The last line is the fix to copy with `y`: the run is inside tmux, so it is ther
 `wsctl run -- doctor` runs the binary headless through the driver: stdin is `/dev/null` and stdout a file, so `ws doctor` asks the terminal nothing and cannot read the terminal size.
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS doctor

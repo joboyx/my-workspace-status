@@ -18,7 +18,7 @@
 //! tests fail until those hazards stay fixed. The tmux driver of the verify
 //! skill (`scripts/verify-tui.sh`) is a TTY spawn path too, so it is in every
 //! loop below. The skill's controller
-//! (`.agents/skills/verify-workspace-status/scripts/wsctl`) spawns only
+//! (`.agents/skills/ws-verify/scripts/wsctl`) spawns only
 //! through that driver, so the driver's guards cover it; it must never start
 //! the binary or a tmux session itself (`wsctl_routes_spawns_through_the_driver`).
 //! The driver's `update` command is the one path that runs an updater: only a
@@ -32,7 +32,7 @@ const TAG_RELEASE_SH: &str = include_str!("../../../scripts/tag-release.sh");
 const DIST_WORKSPACE: &str = include_str!("../../../dist-workspace.toml");
 const STILLS_SH: &str = include_str!("../../../scripts/capture-demo-stills.sh");
 const VERIFY_SH: &str = include_str!("../../../scripts/verify-tui.sh");
-const WSCTL: &str = include_str!("../../../.agents/skills/verify-workspace-status/scripts/wsctl");
+const WSCTL: &str = include_str!("../../../.agents/skills/ws-verify/scripts/wsctl");
 const PTY_HARNESS: &str = include_str!("tui_tty_e2e/harness.rs");
 const DESKTOP_HARNESS: &str = include_str!("tui_tty_e2e/desktop.rs");
 

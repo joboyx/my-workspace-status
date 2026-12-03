@@ -1,5 +1,5 @@
 ---
-name: verify-workspace-status
+name: ws-verify
 description: Prove a workspace-status change works. Picks the test layer that proves a claim, then drives the real TUI of this checkout in an isolated tmux run with the wsctl controller (JSON output), offline with fake gh and glab answers or live against public repos, and saves screen captures as proof. Use when verifying a TUI, PR badge, PRs tab or forge change, reproducing a bug with evidence, or before you report a UI change done.
 ---
 
@@ -45,7 +45,7 @@ Before a repro or a sweep, report the five capabilities and stop (fail closed) w
 ## wsctl loop
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start                         # build, seed docs/demo.md § Workspace, launch 160x45; prints the run
 $WS doctor                        # every check ok, or stop and report
 $WS key j                         # one key per write
@@ -177,7 +177,7 @@ The driver points the seeded repos at made-up remotes, so the app finds a forge:
 | `services/api` | `https://gitlab.com/acme/services/api.git` | `feature/rate-limit` |
 | `lib` | local path, no forge | `main` |
 
-Scenario sets live in `.agents/skills/verify-workspace-status/scenarios/`. Apply sets with `scenario` before `launch` (the first lookup runs at launch) or later to swap an answer; then press `r` on the checkout (or on the workspace row, which reloads every checkout), or wait for a poll.
+Scenario sets live in `.agents/skills/ws-verify/scenarios/`. Apply sets with `scenario` before `launch` (the first lookup runs at launch) or later to swap an answer; then press `r` on the checkout (or on the workspace row, which reloads every checkout), or wait for a poll.
 
 | Set | Answer |
 | --- | --- |
@@ -213,3 +213,7 @@ Start without `--fake-forge`, on a fixture whose `origin` is a public repo. The 
 ## Features
 
 [features/README.md](features/README.md) lists every feature file in sweep order. Each file lists steps, the screen text to expect, and what counts as PASS. The forge files need the PR status visuals (six states, ref beside the glyph, `gc`, polling, toasts), the `prs-tab` checks need the PRs tab, PO3 needs the commit popovers, PS7, PS9 and PT7 need the outage toast and the header failure mark, and PS10 and PT12 to PT15 need the stacked PR chain (the stack position, stack-only rows); on an older build they are SKIP.
+
+## Learned gotchas
+
+When a step in this skill fails or misleads and you verify the fix in the same session, add one dated line here: the symptom, then the fix. When gotchas collect around one cause, fix the cause in the tool and delete them. The standing driver gotchas are in **wsctl loop**, **Gotchas**.

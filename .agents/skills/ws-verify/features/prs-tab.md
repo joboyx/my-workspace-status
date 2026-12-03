@@ -292,7 +292,7 @@ https://gitlab.com/acme/services/api/-/merge_requests/6
 The repro of the stack walk: the worktree `app/.worktrees/feat-login` is on `feature/login-page` (`#8`, base `feature/auth-refresh` = `#7`), and the `app` primary checkout is moved to `main`, so no checkout has `#7`. Only the `prs-tab` set is needed. This block drives `wsctl` (run it with `bash -e` from the repository root; it does not use the prelude).
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 V=scripts/verify-tui.sh
 FORGE=$(mktemp -d "${TMPDIR:-/tmp}/ws-forge.XXXXXX")
 $V scenario --reset "$FORGE" prs-tab

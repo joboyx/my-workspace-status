@@ -7,7 +7,7 @@ Conventions and the sweep order: [README.md](README.md).
 ## HO1 `?` opens the overlay, `Esc` closes it
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS doctor

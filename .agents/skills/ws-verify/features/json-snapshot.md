@@ -7,7 +7,7 @@ Conventions and the sweep order: [README.md](README.md). These recipes need `jq`
 ## JS1 `--json` lists the fixture checkouts
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS doctor
@@ -27,7 +27,7 @@ Expect: six checkouts in this order, `notes` hidden (`hiddenPaths: ["notes"]`, `
 ## JS2 `--json -a` shows the hidden checkout
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS run -- --json -a | jq -e '.json.repos[] | select(.repo == "notes") | .hidden == true'
@@ -38,7 +38,7 @@ $WS run -- --json -a | jq -e '.json.repos[] | select(.repo == "notes") | .hidden
 ## JS3 `--plain` and `--version`
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 PLAIN=$($WS run -- --plain | jq -r .stdout)
@@ -55,7 +55,7 @@ Expect: the plain report starts with `File changes` and lists `ðŸ“¦ app` with `ð
 ## JS4 The refused flags
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 if R=$($WS run -- --update); then echo "FAIL: --update ran"; exit 1; fi

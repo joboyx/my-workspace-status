@@ -35,7 +35,7 @@ Each run waits for the first diff (`STAGED`, the `session.ts` diff header) befor
 ## TF1 `*` focuses the feature, `*` again clears it
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 RUN=$($WS start | jq -r .run)
 trap '$WS stop' EXIT
 $WS doctor
@@ -73,7 +73,7 @@ Expect on `tf1-focused`: the workspace row ends with the chip `(o) ABC-123 · 2/
 ## TF2 Typed query: live preview, then `Esc` restores the focus
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 RUN=$($WS start | jq -r .run)
 trap '$WS stop' EXIT
 $WS wait --timeout 60 'STAGED'
@@ -123,7 +123,7 @@ Expect: `Focus: type a query…` opens the `Focus tree` box with `query: ABC-123
 ## TF3 Palette rows: order, disabled reasons, `Focus: clear`
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 RUN=$($WS start | jq -r .run)
 trap '$WS stop' EXIT
 $WS wait --timeout 60 'STAGED'
@@ -165,7 +165,7 @@ Expect on `tf3-workspace-row`: the filter `focus:` lists exactly the four rows i
 ## TF4 `Focus: this repo` keeps the whole family
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 RUN=$($WS start | jq -r .run)
 trap '$WS stop' EXIT
 $WS wait --timeout 60 'STAGED'
@@ -218,7 +218,7 @@ Expect: no rename here. On the `services/api` row, `Focus: this repo` sets the q
 ## TF5 The outside row opens, its rows paint dimmed, the focus stays
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 RUN=$($WS start | jq -r .run)
 trap '$WS stop' EXIT
 $WS wait --timeout 60 'STAGED'
@@ -256,7 +256,7 @@ Expect: `G` lands on the folded outside row, `z` opens it (`v 2 outside focus ·
 ## TF6 Workspace-row `f` fetches the focused repos only
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 RUN=$($WS start | jq -r .run)
 trap '$WS stop' EXIT
 $WS wait --timeout 60 'STAGED'
@@ -293,7 +293,7 @@ Expect: `*` on the `app` family row reads the primary checkout's branch (`ABC-12
 ## TF7 A relaunch restores the focus with a one-time notice
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 RUN=$($WS start | jq -r .run)
 trap '$WS stop' EXIT
 $WS wait --timeout 60 'STAGED'

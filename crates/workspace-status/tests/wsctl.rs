@@ -1,5 +1,5 @@
 //! Smoke checks for `wsctl`, the controller of the verify skill
-//! (`.agents/skills/verify-workspace-status/scripts/wsctl`).
+//! (`.agents/skills/ws-verify/scripts/wsctl`).
 //!
 //! These need bash only, no tmux and no build of a run, so they pass in CI:
 //! the script parses, `--help` lists every command, each command has its own
@@ -33,7 +33,7 @@ const COMMANDS: [&str; 11] = [
 
 fn wsctl() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.agents/skills/verify-workspace-status/scripts/wsctl")
+        .join("../../.agents/skills/ws-verify/scripts/wsctl")
         .canonicalize()
         .expect("wsctl exists")
 }

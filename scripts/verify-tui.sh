@@ -3,7 +3,7 @@
 # disposable seeded workspace, and keep screen captures as proof.
 #
 # This is a test harness for the verify skill
-# (.agents/skills/verify-workspace-status/SKILL.md; its controller wsctl calls
+# (.agents/skills/ws-verify/SKILL.md; its controller wsctl calls
 # this script for every spawn),
 # not the demo capture pipeline: scripts/capture-demo-stills.sh owns the README
 # clips. The isolation below follows the TTY spawn rules in AGENTS.md; CI guards
@@ -16,13 +16,13 @@ unset CDPATH
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
-SCENARIOS_DIR="$REPO_ROOT/.agents/skills/verify-workspace-status/scenarios"
+SCENARIOS_DIR="$REPO_ROOT/.agents/skills/ws-verify/scenarios"
 ROOT="${WS_VERIFY_ROOT:-${TMPDIR:-/tmp}/ws-verify}"
 ROOT="${ROOT%/}"
 SESSION=ws
 
 # GitHub / GitLab origins the seeded repos get under --fake-forge. The scenario
-# sets in .agents/skills/verify-workspace-status/scenarios/ are keyed to these
+# sets in .agents/skills/ws-verify/scenarios/ are keyed to these
 # paths.
 APP_ORIGIN=https://github.com/acme/app.git
 API_ORIGIN=https://gitlab.com/acme/services/api.git

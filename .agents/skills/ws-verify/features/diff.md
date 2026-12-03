@@ -7,7 +7,7 @@ Conventions and the sweep order: [README.md](README.md). Demo fixture changes (`
 ## DF1 The staged diff of the first cursor
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS doctor
@@ -33,7 +33,7 @@ app/src/session.ts  inline (too narrow) · wrap
 ## DF2 Select a dirty file: the unstaged hunks of `auth.ts`
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS key j j j
@@ -55,7 +55,7 @@ Expect on `df2-auth`: the header `app/src/auth.ts`, `UNSTAGED`, two hunks (`@@ -
 ## DF3 Split at 200 columns, inline again at 160
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 $WS start
 trap '$WS stop' EXIT
 $WS key j j j
@@ -78,7 +78,7 @@ Expect: at `200x45` the tree keeps its 64 launch columns ([pane-split](pane-spli
 `w` (or `:` `whitespace` Enter) loads every diff with `git diff -w`: the header adds ` · -w`, and a diff whose every change is whitespace shows `(no diff)`. The value is saved in the run's UI-state file, so a second run on the same workspace and the same file starts with it. While it is on, a `V` stage refuses.
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 RUN=$($WS start | jq -r .run)
 trap '$WS stop' EXIT
 # A whitespace-only change to the tracked, clean app/src/config.ts.
@@ -132,7 +132,7 @@ Expect: before `w` the `config.ts` diff shows its one hunk (`-export const API_B
 A tracked `lib/GUIDE.md` in the `app` checkout has six long-line cases between `HEAD` and the worktree, each line wider than the 96-column diff pane: (1) trailing spaces added (line 3), (2) double spaces inside a line (5), (3) a real word change plus a double space (11), (4) a nested-list indent change (8), (5) a markdown hard break, two trailing spaces (10), (6) a tab changed to 4 spaces (13). Wrap is on (the default). Detail: `docs/diff-rendering.md` § Soft wrap, § Word highlight, § Ignore whitespace.
 
 ```bash
-WS=.agents/skills/verify-workspace-status/scripts/wsctl
+WS=.agents/skills/ws-verify/scripts/wsctl
 RUN=$($WS start | jq -r .run)
 trap '$WS stop' EXIT
 $WS doctor

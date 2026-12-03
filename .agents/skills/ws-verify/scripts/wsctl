@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # wsctl: the agent-facing controller of the verify skill
-# (.agents/skills/verify-workspace-status/SKILL.md). An agent starts an isolated
+# (.agents/skills/ws-verify/SKILL.md). An agent starts an isolated
 # run of this checkout's workspace-status, sends keys, waits for text, reads the
 # screen and stops the run, as a user would from a terminal. Every command
 # prints one JSON object on stdout; a failure prints {"ok":false,...} and exits
