@@ -18,14 +18,8 @@ const TAG_RELEASE_YML: &str = include_str!("../../../.github/workflows/tag-relea
 const ARCHITECTURE_MD: &str = include_str!("../../../docs/architecture.md");
 
 /// Jobs of `test.yml` that are not checks: the tested-tree proof and its
-/// record, the cache warm-up, the gate and the release call.
-const NON_CHECK_JOBS: [&str; 5] = [
-    "tested",
-    "record-tested-tree",
-    "warm-cache",
-    "release-gate",
-    "release",
-];
+/// record, the gate and the release call.
+const NON_CHECK_JOBS: [&str; 4] = ["tested", "record-tested-tree", "release-gate", "release"];
 
 /// The `if` of every check job: run on a pull request, and on a main push
 /// that `tested` did not prove (also when `tested` failed: fail open).
@@ -261,50 +255,11 @@ fn pull_request_records_the_tree_only_after_every_check_passed() {
         tested.contains("== \"success .github/workflows/test.yml\""),
         "`tested` must accept the proof only from a test.yml run that ended in success"
     );
-}
-
-#[test]
-fn warm_cache_runs_on_a_proven_push_and_does_not_gate_the_release() {
-    let all = jobs(TEST_YML);
-    let warm = job(&all, "warm-cache");
-    assert_eq!(needs(warm), ["tested"]);
-    assert_eq!(
-        field(warm, "if"),
-        "needs.tested.outputs.proven == 'true'",
-        "warm-cache must run only when the checks skip; else they save the caches"
-    );
     assert!(
-        !needs(job(&all, "release-gate")).contains(&"warm-cache"),
-        "release-gate must not need warm-cache: the release must not wait for it"
-    );
-    // Same caches as the check jobs that save them: each of their runners,
-    // their toolchain and their rust-cache key.
-    let os_line = field(warm, "os");
-    let cargo = job(&all, "cargo");
-    for check in ["cargo", "cargo-macos", "cargo-windows"] {
-        let runner = field(job(&all, check), "runs-on");
-        assert!(
-            os_line.contains(runner),
-            "warm-cache must warm the `{check}` runner `{runner}`"
-        );
-    }
-    let toolchain = cargo
-        .lines()
-        .map(str::trim)
-        .find(|l| l.starts_with("- uses: dtolnay/rust-toolchain@"))
-        .expect("cargo must install the toolchain");
-    for pin in [
-        toolchain,
-        "uses: Swatinem/rust-cache@v2",
-        "shared-key: test",
-        "core.autocrlf false",
-        "cargo test --workspace --locked --all-features --no-run",
-    ] {
-        assert!(warm.contains(pin), "warm-cache must keep `{pin}`");
-    }
-    assert!(
-        !warm.contains("save-if: false"),
-        "warm-cache exists to save the caches"
+        tested.contains(
+            "select(.workflow_run.head_repository_id == .workflow_run.repository_id)"
+        ),
+        "`tested` must drop artifacts of fork pull request runs: a fork run uses its own test.yml and could upload a false proof"
     );
 }
 
