@@ -3,19 +3,36 @@
 //! `.github/workflows/test.yml` runs the checks on pull requests and on main.
 //! Its `release` job calls `.github/workflows/tag-release.yml` only after
 //! every check passed on a main push, and only while that commit is still the
-//! tip of main. The main ruleset requires the checks by job name and lets
-//! only the release deploy key bypass them. These tests fail when a check job
-//! is missing from the gate or from the documented ruleset list, when a check
-//! job sets `continue-on-error`, when tag-release gets a trigger of its own, or
-//! when the deploy key push path drifts. Settings and release check:
+//! tip of main. A main push whose files a green pull request run already
+//! tested skips the checks and releases at once. The main ruleset requires
+//! the checks by job name and lets only the release deploy key bypass them.
+//! These tests fail when a check job is missing from the gate, from the
+//! tested-tree proof or from the documented ruleset list, when a check job
+//! sets `continue-on-error`, when a check can skip outside a proven main push,
+//! when tag-release gets a trigger of its own, or when the deploy key push
+//! path drifts. Settings and release check:
 //! [docs/architecture.md](../../../docs/architecture.md) (**Release gate**).
 
 const TEST_YML: &str = include_str!("../../../.github/workflows/test.yml");
 const TAG_RELEASE_YML: &str = include_str!("../../../.github/workflows/tag-release.yml");
 const ARCHITECTURE_MD: &str = include_str!("../../../docs/architecture.md");
 
-/// Jobs of `test.yml` that are not checks: the gate and the release call.
-const RELEASE_JOBS: [&str; 2] = ["release-gate", "release"];
+/// Jobs of `test.yml` that are not checks: the tested-tree proof and its
+/// record, the cache warm-up, the gate and the release call.
+const NON_CHECK_JOBS: [&str; 5] = [
+    "tested",
+    "record-tested-tree",
+    "warm-cache",
+    "release-gate",
+    "release",
+];
+
+/// The `if` of every check job: run on a pull request, and on a main push
+/// that `tested` did not prove (also when `tested` failed: fail open).
+const CHECK_IF: &str = "if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.tested.outputs.proven != 'true') }}";
+
+/// Prefix of the artifact that proves a green pull request run tested a tree.
+const PROOF_ARTIFACT: &str = "ci-tested-tree-";
 
 /// Top-level `jobs:` entries of a workflow, as `(name, body)` in file order.
 ///
@@ -76,8 +93,25 @@ fn check_jobs() -> Vec<&'static str> {
     jobs(TEST_YML)
         .into_iter()
         .map(|(name, _)| name)
-        .filter(|name| !RELEASE_JOBS.contains(name))
+        .filter(|name| !NON_CHECK_JOBS.contains(name))
         .collect()
+}
+
+/// Sorted copy of a list of job names, for order-free comparisons.
+fn sorted<'a>(names: &[&'a str]) -> Vec<&'a str> {
+    let mut out = names.to_vec();
+    out.sort_unstable();
+    out
+}
+
+/// Value of the first `<key>:` line of a job body, trimmed.
+fn field<'a>(body: &'a str, key: &str) -> &'a str {
+    let prefix = format!("{key}:");
+    body.lines()
+        .map(str::trim)
+        .find_map(|l| l.strip_prefix(prefix.as_str()))
+        .unwrap_or_else(|| panic!("job must set `{key}`"))
+        .trim()
 }
 
 /// True when a job body sets `continue-on-error`, on the job or on a step.
@@ -128,13 +162,149 @@ fn release_gate_needs_every_check_job() {
         );
     }
     let all = jobs(TEST_YML);
-    let mut gate = needs(job(&all, "release-gate"));
     let mut want = checks.clone();
-    gate.sort_unstable();
-    want.sort_unstable();
+    want.push("tested");
     assert_eq!(
-        gate, want,
-        "release-gate must need every check job of test.yml, so no release runs before a check passes"
+        sorted(&needs(job(&all, "release-gate"))),
+        sorted(&want),
+        "release-gate must need `tested` and every check job of test.yml, so no release runs before a check passes or is proven"
+    );
+}
+
+#[test]
+fn release_gate_passes_only_when_every_check_passed_or_was_proven() {
+    let all = jobs(TEST_YML);
+    let gate = job(&all, "release-gate");
+    assert!(
+        gate.contains("needs.tested.outputs.proven == 'true'"),
+        "release-gate must accept skipped checks only when `tested` proved the tree"
+    );
+    for check in check_jobs() {
+        for result in ["success", "skipped"] {
+            let pin = format!("needs.{check}.result == '{result}'");
+            assert!(
+                gate.contains(&pin),
+                "release-gate must test `{pin}`: a check counts when it passed, or was skipped on a proven push"
+            );
+        }
+    }
+}
+
+#[test]
+fn checks_skip_only_on_a_main_push_that_tested_proved() {
+    let all = jobs(TEST_YML);
+    let tested = job(&all, "tested");
+    assert_eq!(
+        field(tested, "if"),
+        "github.event_name == 'push'",
+        "`tested` must run only on a main push; a pull request always runs the checks"
+    );
+    for check in check_jobs() {
+        let body = job(&all, check);
+        assert_eq!(
+            needs(body),
+            ["tested"],
+            "test.yml `{check}` must need `tested`"
+        );
+        assert!(
+            body.lines().any(|l| l.trim() == CHECK_IF),
+            "test.yml `{check}` must keep `{CHECK_IF}`: it runs on every pull request and on every main push that is not proven"
+        );
+    }
+}
+
+#[test]
+fn only_tested_reads_the_actions_api() {
+    // The proof lookup reads artifacts and runs; no other job needs that.
+    for (name, body) in jobs(TEST_YML) {
+        let reads = body.lines().any(|l| l.trim() == "actions: read");
+        assert_eq!(
+            reads,
+            name == "tested",
+            "test.yml `{name}`: only `tested` gets `actions: read`"
+        );
+    }
+}
+
+#[test]
+fn pull_request_records_the_tree_only_after_every_check_passed() {
+    let all = jobs(TEST_YML);
+    let record = job(&all, "record-tested-tree");
+    assert_eq!(
+        sorted(&needs(record)),
+        sorted(&check_jobs()),
+        "record-tested-tree must need every check job, so the proof means that all of them passed"
+    );
+    assert!(
+        record.contains("github.event_name == 'pull_request'"),
+        "record-tested-tree must run only on a pull request"
+    );
+    for check in check_jobs() {
+        let pin = format!("needs.{check}.result == 'success'");
+        assert!(
+            record.contains(&pin),
+            "record-tested-tree must test `{pin}`"
+        );
+    }
+    assert!(
+        record.contains(&format!(
+            "name: {PROOF_ARTIFACT}${{{{ steps.tree.outputs.tree }}}}"
+        )),
+        "record-tested-tree must upload the `{PROOF_ARTIFACT}<tree>` artifact"
+    );
+    let tested = job(&all, "tested");
+    assert!(
+        tested.contains(&format!("artifacts?name={PROOF_ARTIFACT}${{tree}}")),
+        "`tested` must look up the `{PROOF_ARTIFACT}<tree>` artifact that record-tested-tree uploads"
+    );
+    assert!(
+        tested.contains("== \"success .github/workflows/test.yml\""),
+        "`tested` must accept the proof only from a test.yml run that ended in success"
+    );
+}
+
+#[test]
+fn warm_cache_runs_on_a_proven_push_and_does_not_gate_the_release() {
+    let all = jobs(TEST_YML);
+    let warm = job(&all, "warm-cache");
+    assert_eq!(needs(warm), ["tested"]);
+    assert_eq!(
+        field(warm, "if"),
+        "needs.tested.outputs.proven == 'true'",
+        "warm-cache must run only when the checks skip; else they save the caches"
+    );
+    assert!(
+        !needs(job(&all, "release-gate")).contains(&"warm-cache"),
+        "release-gate must not need warm-cache: the release must not wait for it"
+    );
+    // Same caches as the check jobs that save them: each of their runners,
+    // their toolchain and their rust-cache key.
+    let os_line = field(warm, "os");
+    let cargo = job(&all, "cargo");
+    for check in ["cargo", "cargo-macos", "cargo-windows"] {
+        let runner = field(job(&all, check), "runs-on");
+        assert!(
+            os_line.contains(runner),
+            "warm-cache must warm the `{check}` runner `{runner}`"
+        );
+    }
+    let toolchain = cargo
+        .lines()
+        .map(str::trim)
+        .find(|l| l.starts_with("- uses: dtolnay/rust-toolchain@"))
+        .expect("cargo must install the toolchain");
+    for pin in [
+        toolchain,
+        "uses: Swatinem/rust-cache@v2",
+        "shared-key: test",
+        "core.autocrlf false",
+        "cargo test --workspace --locked --all-features --no-run",
+    ] {
+        assert!(warm.contains(pin), "warm-cache must keep `{pin}`");
+    }
+    assert!(
+        !warm.contains("save-if: false"),
+        "warm-cache exists to save the caches"
     );
 }
 
@@ -259,7 +429,7 @@ fn release_gate_runs_only_for_a_main_push_that_is_still_the_tip() {
     let all = jobs(TEST_YML);
     let gate = job(&all, "release-gate");
     assert!(
-        gate.contains("if: github.event_name == 'push' && github.ref == 'refs/heads/main'"),
+        gate.contains("github.event_name == 'push' && github.ref == 'refs/heads/main'"),
         "release-gate must run only for a push to main, never for a pull request"
     );
     assert!(
@@ -274,7 +444,8 @@ fn release_gate_runs_only_for_a_main_push_that_is_still_the_tip() {
     let release = job(&all, "release");
     assert_eq!(needs(release), ["release-gate"]);
     for pin in [
-        "if: needs.release-gate.outputs.current == 'true'",
+        // !cancelled(): the skipped checks of a proven push must not skip it.
+        "if: ${{ !cancelled() && needs.release-gate.outputs.current == 'true' }}",
         "uses: ./.github/workflows/tag-release.yml",
         "secrets: inherit",
         "contents: write",

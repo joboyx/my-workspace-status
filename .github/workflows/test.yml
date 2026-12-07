@@ -1,9 +1,19 @@
 # Checks for pull requests and main, then the release of a green main commit.
 #
-# Every job before `release-gate` is a check. `release-gate` needs all of
-# them, and the main ruleset should require each check by job name (list in
-# docs/architecture.md, Release gate). CI:
-# crates/workspace-status/tests/release_gate.rs.
+# Jobs:
+# - `tested` (main push only): proves whether a green pull request run already
+#   tested the exact files of this commit. Read its comment for the proof.
+# - The checks: `lint`, `cargo`, `cargo-macos`, `cargo-windows` and
+#   `tui-tty-desktop`. They run on every pull request, and on a main push that
+#   `tested` could not prove. The main ruleset should require each check by
+#   job name (list in docs/architecture.md, Release gate).
+# - `record-tested-tree` (pull request only): writes the proof when every
+#   check passed.
+# - `warm-cache` (proven main push only): keeps the Rust build caches of main
+#   fresh while the checks skip. The release does not wait for it.
+# - `release-gate` and `release` (main push only): release the commit when the
+#   checks passed (or were proven) and it is still the tip of main.
+# CI: crates/workspace-status/tests/release_gate.rs.
 #
 # `--all-features` turns on the `slow-tests` feature: the PTY e2e and the
 # watch-tick load test run here, before merge, and not in the local gate.
@@ -19,7 +29,53 @@ permissions:
   contents: read
 
 jobs:
+  # The proof: a pull request run whose checks all passed uploads an artifact
+  # named `ci-tested-tree-<tree>` (`record-tested-tree`), where <tree> is the
+  # git tree id of the commit it tested (the pull request merged into its
+  # base). A git tree id is the hash of every file path and file content, so
+  # the same id means the same files. This job reads the tree id of the pushed
+  # commit and looks for that artifact from a test.yml run that ended in
+  # success. Found: the checks already passed on these exact files, and every
+  # check is skipped. Not found, or any API call fails: `proven` is false and
+  # every check runs. It fails open to testing, never to skipping.
+  tested:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      proven: ${{ steps.proof.outputs.proven }}
+    steps:
+      - id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          proven=false
+          if tree=$(gh api "repos/${GITHUB_REPOSITORY}/git/commits/${GITHUB_SHA}" --jq .tree.sha) &&
+            runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=ci-tested-tree-${tree}" \
+              --jq '[.artifacts[].workflow_run.id] | unique | .[]'); then
+            for run in $runs; do
+              if [[ "$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run}" --jq '.conclusion + " " + .path')" == "success .github/workflows/test.yml" ]]; then
+                echo "proven: run ${run} passed on tree ${tree}; skip the checks"
+                proven=true
+                break
+              fi
+            done
+            [[ "$proven" == true ]] || echo "not proven: no green run tested tree ${tree}; run the checks"
+          else
+            echo "::warning::could not read the tested-tree proof; run the checks"
+          fi
+          echo "proven=${proven}" >>"$GITHUB_OUTPUT"
+
+  # Every check needs `tested` and has the same `if`. !cancelled(): run
+  # although `tested` is skipped (pull request) or failed (fail open to
+  # testing). The checks skip only on a main push that `tested` proved.
   lint:
+    needs: tested
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.tested.outputs.proven != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -35,6 +91,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
   cargo:
+    needs: tested
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.tested.outputs.proven != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -48,6 +106,8 @@ jobs:
   # Releases ship macOS and Windows builds (dist-workspace.toml targets), so
   # the full suite also runs on those platforms before a release.
   cargo-macos:
+    needs: tested
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.tested.outputs.proven != 'true') }}
     runs-on: macos-15
     timeout-minutes: 40
     steps:
@@ -61,6 +121,8 @@ jobs:
   # The PTY e2e is Unix only: on Windows that test crate compiles with no
   # tests, so the explicit build step keeps every target compiling.
   cargo-windows:
+    needs: tested
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.tested.outputs.proven != 'true') }}
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -77,6 +139,8 @@ jobs:
       - run: cargo test --workspace --locked --all-features --no-fail-fast
 
   tui-tty-desktop:
+    needs: tested
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.tested.outputs.proven != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -110,13 +174,86 @@ jobs:
           ./scripts/with-desktop-session.sh --auto -- \
             cargo test -p workspace-status --features slow-tests --test tui_tty_e2e -- --ignored --nocapture --test-threads=1
 
-  # Release a main push only after every check passed, and only while that
-  # commit is still the tip of main. When a newer merge landed during the
-  # checks, this run skips and the newer merge's run releases when its
-  # checks pass.
-  release-gate:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  # The proof that `tested` reads on the main push after the merge. It needs
+  # every check and runs only when each one passed on this pull request run.
+  # On a pull request GITHUB_SHA is the test merge commit, so its tree is the
+  # tree that the merge to main makes while the base does not move. Each
+  # `needs.<check>.result` is named because `tested` is skipped on a pull
+  # request, and a job with no status check is skipped when any job up its
+  # needs chain was skipped.
+  record-tested-tree:
     needs: [lint, cargo, cargo-macos, cargo-windows, tui-tty-desktop]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      needs.lint.result == 'success' && needs.cargo.result == 'success' &&
+      needs.cargo-macos.result == 'success' && needs.cargo-windows.result == 'success' &&
+      needs.tui-tty-desktop.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - id: tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tree=$(gh api "repos/${GITHUB_REPOSITORY}/git/commits/${GITHUB_SHA}" --jq .tree.sha)
+          echo "$GITHUB_SHA $tree" >"$RUNNER_TEMP/tested-tree.txt"
+          echo "tree=${tree}" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ci-tested-tree-${{ steps.tree.outputs.tree }}
+          path: ${{ runner.temp }}/tested-tree.txt
+          # A rerun of the run uploads the same artifact name again.
+          overwrite: true
+          retention-days: 30
+
+  # A pull request reads the Rust build caches that main saved, and only the
+  # check jobs of a main push save them. On a proven main push the checks
+  # skip, so this job builds what they build and saves the caches in their
+  # place, with the same toolchain and rust-cache settings. Without it, the
+  # first pull request after a Cargo.lock change (a dependency update) would
+  # compile every crate from scratch on each OS. `release-gate` does not need
+  # this job, so the release does not wait for it.
+  warm-cache:
+    needs: tested
+    if: needs.tested.outputs.proven == 'true'
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      # Same as cargo-windows: rust-cache hashes Cargo.toml and Cargo.lock
+      # into the cache key, so CRLF files would save under another key.
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - id: cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test
+      # A full cache hit means main already holds this key, and rust-cache
+      # saves nothing; the build would be wasted.
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo test --workspace --locked --all-features --no-run
+
+  # Release a main push only after every check passed, or `tested` proved that
+  # they passed on the same files, and only while that commit is still the tip
+  # of main. When a newer merge landed during the checks, this run skips and
+  # the newer merge's run releases when its checks pass.
+  release-gate:
+    needs: [tested, lint, cargo, cargo-macos, cargo-windows, tui-tty-desktop]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && (
+        (needs.lint.result == 'success' && needs.cargo.result == 'success' &&
+          needs.cargo-macos.result == 'success' && needs.cargo-windows.result == 'success' &&
+          needs.tui-tty-desktop.result == 'success') ||
+        (needs.tested.outputs.proven == 'true' &&
+          needs.lint.result == 'skipped' && needs.cargo.result == 'skipped' &&
+          needs.cargo-macos.result == 'skipped' && needs.cargo-windows.result == 'skipped' &&
+          needs.tui-tty-desktop.result == 'skipped')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -137,9 +274,11 @@ jobs:
             echo "current=false" >>"$GITHUB_OUTPUT"
           fi
 
+  # !cancelled(): with no status check, a job is skipped when any job up its
+  # needs chain was skipped, and the checks are skipped on a proven main push.
   release:
     needs: release-gate
-    if: needs.release-gate.outputs.current == 'true'
+    if: ${{ !cancelled() && needs.release-gate.outputs.current == 'true' }}
     permissions:
       contents: write
       actions: write
