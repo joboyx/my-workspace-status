@@ -399,6 +399,61 @@ fn layered_default_branches_merge_per_sub_key() {
 }
 
 #[test]
+fn branch_prefixes_parse_in_either_file() {
+    let cfg = load_layered(None, None).unwrap();
+    assert!(cfg.branch_prefixes.is_empty());
+
+    let json = r#"{"branchPrefixes":{"spike/":"feature","ops/":"chore","rc/":"release"}}"#;
+    for (user, workspace) in [(Some(json), None), (None, Some(json))] {
+        let cfg = load_layered(user, workspace).unwrap();
+        let got: Vec<(&str, BranchKind)> = cfg
+            .branch_prefixes
+            .iter()
+            .map(|(k, v)| (k.as_str(), *v))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("ops/", BranchKind::Chore),
+                ("rc/", BranchKind::Release),
+                ("spike/", BranchKind::Feature),
+            ]
+        );
+    }
+}
+
+#[test]
+fn layered_branch_prefixes_merge_per_sub_key() {
+    let cfg = load_layered(
+        Some(r#"{"branchPrefixes":{"spike/":"feature","ops/":"chore"}}"#),
+        Some(r#"{"branchPrefixes":{"spike/":"bugfix","rc/":"release"}}"#),
+    )
+    .unwrap();
+    let got: Vec<(&str, BranchKind)> = cfg
+        .branch_prefixes
+        .iter()
+        .map(|(k, v)| (k.as_str(), *v))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("ops/", BranchKind::Chore),
+            ("rc/", BranchKind::Release),
+            ("spike/", BranchKind::Bugfix),
+        ]
+    );
+}
+
+#[test]
+fn invalid_workspace_branch_prefixes_name_the_workspace_file() {
+    let err = load_layered(None, Some(r#"{"branchPrefixes":{"spike/":"hotfix"}}"#)).unwrap_err();
+    assert_eq!(
+        err,
+        r#".workspace-status-config.json branchPrefixes."spike/" must be one of "feature", "bugfix", "chore", "release""#
+    );
+}
+
+#[test]
 fn layered_hidden_paths_are_replaced_not_joined() {
     let cfg = load_layered(
         Some(r#"{"hiddenPaths":["notes","vendor"]}"#),
@@ -444,6 +499,22 @@ fn layered_invalid_user_file_names_the_user_path() {
         (
             r#"{"hiddenPaths":[],"viewDefaults":{"wrap":"on"}}"#,
             r#"viewDefaults.wrap must be "wrap" or "unwrap""#,
+        ),
+        (
+            r#"{"branchPrefixes":["spike/"]}"#,
+            "branchPrefixes must be an object",
+        ),
+        (
+            r#"{"branchPrefixes":{"spike/":"spike"}}"#,
+            r#"branchPrefixes."spike/" must be one of "feature", "bugfix", "chore", "release""#,
+        ),
+        (
+            r#"{"branchPrefixes":{"spike/":1}}"#,
+            r#"branchPrefixes."spike/" must be one of "feature", "bugfix", "chore", "release""#,
+        ),
+        (
+            r#"{"branchPrefixes":{"":"feature"}}"#,
+            "branchPrefixes keys must not be empty",
         ),
     ];
     for (json, tail) in cases {

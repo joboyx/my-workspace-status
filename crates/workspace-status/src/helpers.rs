@@ -1,5 +1,7 @@
 //! Branch/sync classification and string helpers.
 
+use std::collections::BTreeMap;
+
 use crate::snapshot::{CheckoutKind, RepoSnapshot, SyncStatus};
 
 pub const DETACHED_HEAD_BRANCH: &str = "HEAD (detached)";
@@ -69,23 +71,51 @@ pub fn is_default_branch(branch: &str, override_name: Option<&str>) -> bool {
     DEFAULT_BRANCH_NAMES.contains(&branch)
 }
 
-pub fn get_branch_kind(branch: &str, override_name: Option<&str>) -> BranchKind {
+/// Branch-name prefixes that pick a [`BranchKind`] with no config.
+///
+/// Config `branchPrefixes` adds to this list (see [`get_branch_kind`]).
+pub const BUILTIN_BRANCH_PREFIXES: [(&str, BranchKind); 6] = [
+    ("feature/", BranchKind::Feature),
+    ("bugfix/", BranchKind::Bugfix),
+    ("fix/", BranchKind::Bugfix),
+    ("hotfix/", BranchKind::Bugfix),
+    ("chore/", BranchKind::Chore),
+    ("release/", BranchKind::Release),
+];
+
+/// Config `branchPrefixes`: branch-name prefix → [`BranchKind`].
+pub type BranchPrefixes = BTreeMap<String, BranchKind>;
+
+/// Classify `branch` for the plain report.
+///
+/// The default-branch check ([`is_default_branch`]) comes first. Then the
+/// longest prefix of `branch` among `prefixes` (config `branchPrefixes`) and
+/// [`BUILTIN_BRANCH_PREFIXES`] picks the kind; on an equal prefix the
+/// configured entry wins. The match is a case-sensitive `starts_with`. No
+/// match is [`BranchKind::Unknown`].
+pub fn get_branch_kind(
+    branch: &str,
+    override_name: Option<&str>,
+    prefixes: &BranchPrefixes,
+) -> BranchKind {
     if is_default_branch(branch, override_name) {
         return BranchKind::Default;
     }
-    if branch.starts_with("feature/") {
-        return BranchKind::Feature;
-    }
-    if branch.starts_with("bugfix/") {
-        return BranchKind::Bugfix;
-    }
-    if branch.starts_with("chore/") {
-        return BranchKind::Chore;
-    }
-    if branch.starts_with("release/") {
-        return BranchKind::Release;
-    }
-    BranchKind::Unknown
+    let configured = prefixes
+        .iter()
+        .map(|(prefix, kind)| (prefix.as_str(), *kind));
+    configured
+        .chain(BUILTIN_BRANCH_PREFIXES)
+        .filter(|(prefix, _)| branch.starts_with(prefix))
+        // `>=` keeps the earlier entry on a tie, and configured entries come first.
+        .reduce(|best, next| {
+            if best.0.len() >= next.0.len() {
+                best
+            } else {
+                next
+            }
+        })
+        .map_or(BranchKind::Unknown, |(_, kind)| kind)
 }
 
 pub fn get_branch_priority(branch: &str) -> i32 {
@@ -108,11 +138,13 @@ pub fn get_sync_priority(status: SyncStatus) -> i32 {
     }
 }
 
-pub fn get_branch_emoji(branch: &str) -> &'static str {
+/// Verbose-table badge of `branch`; `prefixes` is config `branchPrefixes`
+/// (see [`get_branch_kind`]).
+pub fn get_branch_emoji(branch: &str, prefixes: &BranchPrefixes) -> &'static str {
     if branch == "main" || branch == "master" {
         return "🔥";
     }
-    match get_branch_kind(branch, None) {
+    match get_branch_kind(branch, None, prefixes) {
         BranchKind::Feature => "🚧",
         BranchKind::Bugfix => "🐛",
         BranchKind::Chore => "🔧",
@@ -302,5 +334,74 @@ mod tests {
     fn default_branch_override_wins() {
         assert!(!is_default_branch("main", Some("develop")));
         assert!(is_default_branch("develop", Some("develop")));
+    }
+
+    fn prefixes(entries: &[(&str, BranchKind)]) -> BranchPrefixes {
+        entries
+            .iter()
+            .map(|(prefix, kind)| (prefix.to_string(), *kind))
+            .collect()
+    }
+
+    #[test]
+    fn built_in_prefixes_classify_with_no_config() {
+        let none = BranchPrefixes::new();
+        let cases = [
+            ("feature/x", BranchKind::Feature, "🚧"),
+            ("bugfix/x", BranchKind::Bugfix, "🐛"),
+            ("fix/x", BranchKind::Bugfix, "🐛"),
+            ("hotfix/x", BranchKind::Bugfix, "🐛"),
+            ("chore/x", BranchKind::Chore, "🔧"),
+            ("release/x", BranchKind::Release, "🚀"),
+            ("spike/x", BranchKind::Unknown, "🌿"),
+            ("Fix/x", BranchKind::Unknown, "🌿"),
+            ("main", BranchKind::Default, "🔥"),
+        ];
+        for (branch, kind, emoji) in cases {
+            assert_eq!(get_branch_kind(branch, None, &none), kind, "{branch}");
+            assert_eq!(get_branch_emoji(branch, &none), emoji, "{branch}");
+        }
+    }
+
+    #[test]
+    fn configured_prefix_adds_a_kind() {
+        let config = prefixes(&[("spike/", BranchKind::Feature)]);
+        assert_eq!(
+            get_branch_kind("spike/x", None, &config),
+            BranchKind::Feature
+        );
+        assert_eq!(get_branch_emoji("spike/x", &config), "🚧");
+        assert_eq!(
+            get_branch_kind("fix/x", None, &config),
+            BranchKind::Bugfix,
+            "built-ins keep working beside config"
+        );
+    }
+
+    #[test]
+    fn longest_prefix_wins_and_config_wins_a_tie() {
+        let config = prefixes(&[
+            ("feature/docs/", BranchKind::Chore),
+            ("hotfix/", BranchKind::Release),
+        ]);
+        assert_eq!(
+            get_branch_kind("feature/docs/readme", None, &config),
+            BranchKind::Chore,
+            "longer configured prefix beats built-in feature/"
+        );
+        assert_eq!(
+            get_branch_kind("feature/login", None, &config),
+            BranchKind::Feature
+        );
+        assert_eq!(
+            get_branch_kind("hotfix/x", None, &config),
+            BranchKind::Release,
+            "equal configured prefix remaps a built-in"
+        );
+        assert_eq!(
+            get_branch_kind("main", None, &config),
+            BranchKind::Default,
+            "default check comes first"
+        );
     }
 }
