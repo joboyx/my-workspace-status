@@ -1303,6 +1303,7 @@ pub(crate) fn discover_config(config: &WorkspaceStatusConfig) -> WorkspaceStatus
         ignored_paths: config.ignored_paths.clone(),
         max_depth: config.max_depth,
         default_branches: config.default_branches.clone(),
+        branch_prefixes: config.branch_prefixes.clone(),
         editor: config.editor.clone(),
         diff_tool: config.diff_tool.clone(),
         view_defaults: config.view_defaults,

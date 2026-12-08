@@ -8,7 +8,7 @@ use crate::git::UpstreamRewrite;
 use crate::helpers::{
     compare_repo_paths_for_display, get_branch_emoji, get_branch_kind, get_branch_priority,
     get_sync_priority, is_attention_sync_note, is_counted_local_branch, is_default_branch,
-    path_is_at_or_under, path_is_under_any, sorted_unique, BranchKind,
+    path_is_at_or_under, path_is_under_any, sorted_unique, BranchKind, BranchPrefixes,
 };
 
 pub const WORKSPACE_SNAPSHOT_VERSION: u32 = 2;
@@ -507,11 +507,11 @@ fn files_display(snapshot: &RepoSnapshot) -> String {
     }
 }
 
-fn to_verbose_row(s: &RepoSnapshot) -> VerboseRow {
+fn to_verbose_row(s: &RepoSnapshot, prefixes: &BranchPrefixes) -> VerboseRow {
     VerboseRow {
         repo: crate::helpers::format_checkout_repo_label(s),
         branch: crate::helpers::format_branch_with_merge(
-            &format!("{} {}", get_branch_emoji(&s.branch), s.branch),
+            &format!("{} {}", get_branch_emoji(&s.branch, prefixes), s.branch),
             s.merged_into_default,
         ),
         sync: sync_display(s.sync_status, &s.sync_note),
@@ -520,8 +520,11 @@ fn to_verbose_row(s: &RepoSnapshot) -> VerboseRow {
     }
 }
 
+/// Rows of the `--verbose` table; `prefixes` is config `branchPrefixes`,
+/// which picks each branch badge.
 pub fn build_verbose_rows(
     snapshots: &[RepoSnapshot],
+    prefixes: &BranchPrefixes,
 ) -> (
     Vec<VerboseRow>,
     Vec<VerboseRow>,
@@ -551,10 +554,10 @@ pub fn build_verbose_rows(
     clean_non_default.sort_by(|a, b| compare_repo_paths_for_display(a, b));
     change_snaps.sort_by(|a, b| compare_repo_paths_for_display(a, b));
 
-    let clean_default: Vec<VerboseRow> = clean_default.into_iter().map(to_verbose_row).collect();
-    let clean_non_default: Vec<VerboseRow> =
-        clean_non_default.into_iter().map(to_verbose_row).collect();
-    let change_repos: Vec<VerboseRow> = change_snaps.into_iter().map(to_verbose_row).collect();
+    let to_row = |s: &RepoSnapshot| to_verbose_row(s, prefixes);
+    let clean_default: Vec<VerboseRow> = clean_default.into_iter().map(to_row).collect();
+    let clean_non_default: Vec<VerboseRow> = clean_non_default.into_iter().map(to_row).collect();
+    let change_repos: Vec<VerboseRow> = change_snaps.into_iter().map(to_row).collect();
 
     let mut repo_width = 20;
     let mut branch_width = 25;
@@ -575,7 +578,10 @@ pub fn build_verbose_rows(
     )
 }
 
-pub fn build_summary_state(snapshots: &[RepoSnapshot]) -> SummaryState {
+/// Group checkouts for the plain summary. `prefixes` is config
+/// `branchPrefixes`, which picks each branch group (see
+/// [`get_branch_kind`]).
+pub fn build_summary_state(snapshots: &[RepoSnapshot], prefixes: &BranchPrefixes) -> SummaryState {
     let mut state = SummaryState::empty();
     for s in snapshots {
         if s.checkout_kind == CheckoutKind::Linked {
@@ -606,7 +612,7 @@ pub fn build_summary_state(snapshots: &[RepoSnapshot]) -> SummaryState {
             }
             _ => {}
         }
-        match get_branch_kind(&s.branch, s.default_branch_override.as_deref()) {
+        match get_branch_kind(&s.branch, s.default_branch_override.as_deref(), prefixes) {
             BranchKind::Feature => {
                 state.branch_feature.insert(s.repo.clone());
             }

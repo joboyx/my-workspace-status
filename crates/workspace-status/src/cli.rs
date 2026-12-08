@@ -355,7 +355,8 @@ fn run(cli: Cli, cwd: PathBuf, args: &[OsString]) -> Result<(), u8> {
         only_repos.as_ref(),
         settings.fetch_concurrency,
     );
-    let mut summary = build_summary_state(&snapshots);
+    let prefixes = &config.branch_prefixes;
+    let mut summary = build_summary_state(&snapshots, prefixes);
 
     if cli.pull && !summary.sync_behind.is_empty() {
         say(force_json, "⬇️ Pulling repos that are behind...");
@@ -375,7 +376,7 @@ fn run(cli: Cli, cwd: PathBuf, args: &[OsString]) -> Result<(), u8> {
         );
         keep_fetch_errors(&snapshots, &mut rechecked);
         snapshots = rechecked;
-        summary = build_summary_state(&snapshots);
+        summary = build_summary_state(&snapshots, prefixes);
     }
 
     if cli.default_branch {
@@ -430,8 +431,8 @@ fn run(cli: Cli, cwd: PathBuf, args: &[OsString]) -> Result<(), u8> {
     }
 
     let visible = repo_snapshots_from_workspace(&published);
-    let visible_summary = build_summary_state(&visible);
-    let verbose = build_verbose_rows(&visible);
+    let visible_summary = build_summary_state(&visible, prefixes);
+    let verbose = build_verbose_rows(&visible, prefixes);
     for line in render_workspace_status(&visible, &visible_summary, &verbose, cli.verbose) {
         println!("{line}");
     }

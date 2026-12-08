@@ -424,6 +424,41 @@ fn json_and_plain_name_a_deleted_upstream_gone() {
 }
 
 #[test]
+fn plain_groups_fix_branches_and_configured_prefixes() {
+    let root = temp_root("branch-prefixes");
+    let workspace = root.join("workspace");
+    seed_repo(&workspace, "api", "fix/login", false);
+    seed_repo(&workspace, "app", "hotfix/crash", false);
+    seed_repo(&workspace, "lib", "spike/cache", false);
+    seed_repo(&workspace, "web", "try-cache", false);
+
+    let plain = run_plain(&workspace, &["--plain", "--verbose"]);
+    assert!(plain.contains("🐛 fix/login"), "{plain}");
+    assert!(plain.contains("🐛 hotfix/crash"), "{plain}");
+    assert!(
+        plain.contains(
+            "  🐛 bugfix:\n    - api [fix/login]\n    - app [hotfix/crash]\n  🌿 unknown:\n    - lib [spike/cache]\n    - web [try-cache]\n"
+        ),
+        "{plain}"
+    );
+
+    fs::write(
+        workspace.join(".workspace-status-config.json"),
+        r#"{"branchPrefixes": {"spike/": "feature"}}"#,
+    )
+    .unwrap();
+    let plain = run_plain(&workspace, &["--plain", "--verbose"]);
+    assert!(plain.contains("🚧 spike/cache"), "{plain}");
+    assert!(
+        plain.contains(
+            "  🚧 feature:\n    - lib [spike/cache]\n  🐛 bugfix:\n    - api [fix/login]\n    - app [hotfix/crash]\n  🌿 unknown:\n    - web [try-cache]\n"
+        ),
+        "{plain}"
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn fetch_failure_is_named_in_json_and_plain_and_exit_stays_zero() {
     let root = temp_root("fetch-error");
     let workspace = root.join("workspace");

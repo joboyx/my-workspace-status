@@ -11,7 +11,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use crate::helpers::normalize_filter_repo;
+use crate::helpers::{normalize_filter_repo, BranchKind, BranchPrefixes};
 use crate::tui::theme::{BackgroundMode, ThemeId, THEME_IDS};
 use serde::Deserialize;
 use workspace_status_graph::{COMMIT_MSG_LINES_MAX, COMMIT_MSG_LINES_MIN};
@@ -34,6 +34,9 @@ pub struct WorkspaceStatusConfig {
     pub ignored_paths: Vec<String>,
     pub max_depth: u32,
     pub default_branches: BTreeMap<String, String>,
+    /// `branchPrefixes`: extra branch-name prefixes and the kind each one
+    /// picks, on top of [`crate::helpers::BUILTIN_BRANCH_PREFIXES`].
+    pub branch_prefixes: BranchPrefixes,
     pub editor: Option<String>,
     /// External diff command (`diffTool`). Blank/omit means default `vimdiff` at resolve time.
     pub diff_tool: Option<String>,
@@ -178,6 +181,7 @@ impl WorkspaceStatusConfig {
             ignored_paths: Vec::new(),
             max_depth: DEFAULT_MAX_DEPTH,
             default_branches: BTreeMap::new(),
+            branch_prefixes: BranchPrefixes::new(),
             editor: None,
             diff_tool: None,
             view_defaults: ViewDefaults::default(),
@@ -197,6 +201,7 @@ struct RawConfig {
     ignored_paths: Option<serde_json::Value>,
     max_depth: Option<serde_json::Value>,
     default_branches: Option<serde_json::Value>,
+    branch_prefixes: Option<serde_json::Value>,
     editor: Option<serde_json::Value>,
     diff_tool: Option<serde_json::Value>,
     view_defaults: Option<serde_json::Value>,
@@ -391,30 +396,40 @@ struct ConfigFileSettings {
     ignored_paths: Option<Vec<String>>,
     max_depth: Option<u32>,
     default_branches: Option<BTreeMap<String, String>>,
+    branch_prefixes: Option<BranchPrefixes>,
     editor: Option<String>,
     diff_tool: Option<String>,
     view_defaults: ViewDefaults,
     runtime: RuntimeKeys,
 }
 
+/// Per-sub-key merge of one object key: each sub-key of `top` wins, the
+/// others keep `base`.
+fn overlay_map<V>(
+    base: Option<BTreeMap<String, V>>,
+    top: Option<BTreeMap<String, V>>,
+) -> Option<BTreeMap<String, V>> {
+    match (base, top) {
+        (Some(mut base), Some(top)) => {
+            base.extend(top);
+            Some(base)
+        }
+        (base, top) => top.or(base),
+    }
+}
+
 impl ConfigFileSettings {
     /// Merge `over` on top of `self` (`self` is the user file, `over` the
-    /// workspace file). A top-level key that `over` sets wins. `viewDefaults`
-    /// and `defaultBranches` merge per sub-key. `hiddenPaths` and
-    /// `ignoredPaths` are each replaced, not joined.
+    /// workspace file). A top-level key that `over` sets wins. `viewDefaults`,
+    /// `defaultBranches`, and `branchPrefixes` merge per sub-key.
+    /// `hiddenPaths` and `ignoredPaths` are each replaced, not joined.
     fn overlay(self, over: ConfigFileSettings) -> ConfigFileSettings {
-        let default_branches = match (self.default_branches, over.default_branches) {
-            (Some(mut base), Some(top)) => {
-                base.extend(top);
-                Some(base)
-            }
-            (base, top) => top.or(base),
-        };
         ConfigFileSettings {
             hidden_paths: over.hidden_paths.or(self.hidden_paths),
             ignored_paths: over.ignored_paths.or(self.ignored_paths),
             max_depth: over.max_depth.or(self.max_depth),
-            default_branches,
+            default_branches: overlay_map(self.default_branches, over.default_branches),
+            branch_prefixes: overlay_map(self.branch_prefixes, over.branch_prefixes),
             editor: over.editor.or(self.editor),
             diff_tool: over.diff_tool.or(self.diff_tool),
             view_defaults: self.view_defaults.overlay(over.view_defaults),
@@ -429,6 +444,7 @@ impl ConfigFileSettings {
             ignored_paths: self.ignored_paths.unwrap_or_default(),
             max_depth: self.max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
             default_branches: self.default_branches.unwrap_or_default(),
+            branch_prefixes: self.branch_prefixes.unwrap_or_default(),
             editor: self.editor,
             diff_tool: self.diff_tool,
             view_defaults: self.view_defaults,
@@ -477,6 +493,40 @@ fn parse_choice_key<T: Copy>(
             _ => format!("{file} {key} must be one of {}", names.join(", ")),
         }
     })
+}
+
+/// Kind names that a `branchPrefixes` value may hold.
+const BRANCH_KIND_CHOICES: [(&str, BranchKind); 4] = [
+    ("feature", BranchKind::Feature),
+    ("bugfix", BranchKind::Bugfix),
+    ("chore", BranchKind::Chore),
+    ("release", BranchKind::Release),
+];
+
+/// Parse `branchPrefixes`: an object that maps a non-empty branch-name
+/// prefix to one of [`BRANCH_KIND_CHOICES`]. Omitted is `None`.
+fn parse_branch_prefixes(
+    file: &str,
+    value: Option<serde_json::Value>,
+) -> Result<Option<BranchPrefixes>, String> {
+    let Some(v) = value else {
+        return Ok(None);
+    };
+    let Some(obj) = v.as_object() else {
+        return Err(format!("{file} branchPrefixes must be an object"));
+    };
+    let mut out = BranchPrefixes::new();
+    for (prefix, kind) in obj {
+        if prefix.is_empty() {
+            return Err(format!("{file} branchPrefixes keys must not be empty"));
+        }
+        let key = format!("branchPrefixes.{prefix:?}");
+        if let Some(kind) = parse_choice_key(file, &key, Some(kind.clone()), &BRANCH_KIND_CHOICES)?
+        {
+            out.insert(prefix.clone(), kind);
+        }
+    }
+    Ok(Some(out))
 }
 
 /// Parse `theme`: one of the built-in theme ids.
@@ -795,6 +845,7 @@ fn parse_config_file(
         ignored_paths,
         max_depth,
         default_branches,
+        branch_prefixes: parse_branch_prefixes(file, parsed.branch_prefixes)?,
         editor: parse_command_key(file, "editor", parsed.editor)?,
         diff_tool: parse_command_key(file, "diffTool", parsed.diff_tool)?,
         view_defaults: parse_view_defaults(file, parsed.view_defaults)?,
@@ -859,7 +910,8 @@ where
 /// `user_file` is the user config path ([`user_config_path`]); `None` or a
 /// missing file means no user config. The workspace file is
 /// [`CONFIG_FILENAME`] under `workspace_root`. The workspace file wins per
-/// top-level key; `viewDefaults` and `defaultBranches` merge per sub-key
+/// top-level key; `viewDefaults`, `defaultBranches`, and `branchPrefixes`
+/// merge per sub-key
 /// (workspace wins); `hiddenPaths` and `ignoredPaths` are each replaced,
 /// not joined. Keys that no file sets keep the built-in defaults.
 /// `hiddenPaths` and `ignoredPaths` are optional in both files; an omitted or

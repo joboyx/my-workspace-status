@@ -21,7 +21,7 @@ Merge rules:
 - A file that exists but cannot be read is an error in both files, not a missing file: `<file>: <io error>` (no permission, a directory), or `<file>: symlink target is missing: <io error>` for a dangling symlink.
 - A user or workspace file that is not valid JSON, or whose top level is not an object, is an error: `<file> is not a valid JSON object: <parser message>`.
 - The workspace file wins per top-level key. A key that the workspace file omits keeps the user file value.
-- `viewDefaults` and `defaultBranches` merge per sub-key. The workspace sub-key wins.
+- `viewDefaults`, `defaultBranches`, and `branchPrefixes` merge per sub-key. The workspace sub-key wins.
 - Arrays are replaced, not joined. A workspace `hiddenPaths` or `ignoredPaths` (also `[]`) replaces the user list of the same name.
 - A `null` value counts as omitted, so the user file value applies.
 - Both files are strict. An invalid user file fails the same way as an invalid workspace file. The error starts with the file: the full path for the user file, `.workspace-status-config.json` for the workspace file. Example: `~/.config/my-workspace-status/config.json maxDepth must be a positive integer` (with your real home path).
@@ -44,6 +44,9 @@ The keys below apply to both files. A missing file means nothing is hidden or ig
   "maxDepth": 3,
   "defaultBranches": {
     "acme/acme-main": "develop"
+  },
+  "branchPrefixes": {
+    "spike/": "feature"
   },
   "viewDefaults": {
     "tree": "tree",
@@ -84,6 +87,7 @@ User file only (a workspace file that sets these keys fails to load, see [User-o
 | `ignoredPaths`    | no                                 | `[]` when no file sets it    | Paths relative to the workspace root whose repos are never shown, unless named on the CLI      |
 | `maxDepth`        | no                                 | `3`                          | Walk depth for primary `.git` dirs/gitfiles (dot dirs skipped; linked via `git worktree list`) |
 | `defaultBranches` | no                                 | `{}`                         | Map of workspace-relative repo path → sole default branch for that repo                        |
+| `branchPrefixes`  | no                                 | `{}` (built-in prefixes only) | Map of branch-name prefix → branch kind. See [`branchPrefixes`](#branchprefixes)              |
 | `editor`          | no; user file only                 | unset (`vim` at resolve)     | Command string for TUI `e` (same shape as `$EDITOR`). Overrides `$VISUAL` / `$EDITOR`.         |
 | `diffTool`        | no; user file only                 | unset (`vimdiff` at resolve) | Command string for TUI `E`. No `$EDITOR` / `$VISUAL` / `$GIT_EXTERNAL_DIFF` fallback.          |
 | `viewDefaults`    | no                                 | `{}` (in-app defaults)       | TUI launch view modes. See [`viewDefaults`](#viewdefaults)                                     |
@@ -165,6 +169,38 @@ Optional object mapping workspace-relative repo paths to a single default branch
 
 Repos without a key keep prior behaviour: classification still treats `main` / `master` / `develop` as default. The switch target and the branch that merged work is measured against come from git, in one order: `origin/HEAD`, else the first of `develop`, `main`, `master` that exists on `origin`, then locally. For PR status only the branch `origin/HEAD` names counts as default; without `origin/HEAD` no branch does.
 
+### `branchPrefixes`
+
+The plain report groups each non-default branch by kind under **Branches** (`🚧 feature`, `🐛 bugfix`, `🔧 chore`, `🚀 release`, `🌿 unknown`), and the `--verbose` table shows the same kind as the branch badge. The kind comes from the start of the branch name. These prefixes work with no config:
+
+| Prefix | Kind |
+| --- | --- |
+| `feature/` | `feature` |
+| `bugfix/`, `fix/`, `hotfix/` | `bugfix` |
+| `chore/` | `chore` |
+| `release/` | `release` |
+
+`branchPrefixes` adds prefixes. It is an object: each key is a branch-name prefix, each value is one of `"feature"`, `"bugfix"`, `"chore"`, or `"release"`. The built-in prefixes keep working beside it.
+
+```json
+{
+  "branchPrefixes": {
+    "spike/": "feature",
+    "ops/": "chore",
+    "feature/docs/": "chore"
+  }
+}
+```
+
+Matching:
+
+1. A default branch (see [`defaultBranches`](#defaultbranches)) is never grouped.
+2. Of the configured and built-in prefixes that the branch name starts with, the longest wins. With the example above, `feature/docs/readme` is `chore` and `feature/login` is `feature`.
+3. When a configured prefix is equal to a built-in prefix, the configured kind wins, so `"hotfix/": "release"` moves `hotfix/` branches to `release`.
+4. The match is case-sensitive: `Fix/x` does not match `fix/`. A branch that matches no prefix is `unknown`.
+
+The user file and the workspace file merge per prefix; the workspace value wins for the same prefix. A value that is not an object, a value that is not one of the four kind names, or an empty prefix fails startup, for example `<file> branchPrefixes."spike/" must be one of "feature", "bugfix", "chore", "release"`.
+
 ### `editor`
 
 Optional command string for TUI `e`, same shape as `$EDITOR` (`"vim"`, `"nvim"`, `"cursor"`, `"cursor --wait"`, `"code --wait"`). Not a closed list of names. `"cursor"` already opens at `path:line` via `-g`. User file only: a workspace file that sets it fails to load (see [User-only keys](#user-only-keys)).
@@ -204,7 +240,7 @@ Commit and stash file rows: LEFT is the first-parent blob (`rev^:path`), or an e
 
 | Override              | Effect                                                                                                                                                                                                       |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `-a` / `--all`        | `hiddenPaths` is replaced with `[]` for that run, whichever file set it; `ignoredPaths` is kept; `maxDepth` / `defaultBranches` / `editor` / `diffTool` / `viewDefaults` from config are kept                                                                                |
+| `-a` / `--all`        | `hiddenPaths` is replaced with `[]` for that run, whichever file set it; `ignoredPaths` is kept; `maxDepth` / `defaultBranches` / `branchPrefixes` / `editor` / `diffTool` / `viewDefaults` from config are kept                                                                                |
 | Positional repo paths | Only those repos are processed, and they bypass `hiddenPaths` and `ignoredPaths` entirely. Naming a primary includes its linked children under cwd, except linked worktrees at or under an `ignoredPaths` entry; naming a linked path (e.g. `app/.worktrees/feat`) includes only that path. |
 
 The two overrides differ in the TUI. `-a` replaces the hidden list before the TUI sees it, so the hidden set is empty and the surfaced repos render and fold like any other repo — expanded, no muted name, no hidden glyph. Positional paths leave the loaded config intact, so a named repo that is also under `hiddenPaths` renders with a muted name plus the hidden glyph and starts collapsed.

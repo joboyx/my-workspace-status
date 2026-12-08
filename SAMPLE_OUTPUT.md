@@ -57,7 +57,7 @@ local-tool           🔥 main                        ❓ no upstream  💾 clea
 
 -                    🔥 = main or master branch
 -                    🚧 = feature branch
--                    🐛 = bugfix branch
+-                    🐛 = bugfix branch (`bugfix/`, `fix/`, `hotfix/`)
 -                    🔧 = chore branch
 -                    🚀 = release branch
 -                    🌿 = develop, unknown non-default branch, or detached HEAD
@@ -419,21 +419,25 @@ dotfiles             🚧 feature/ABCD-5678-improve-script    ✅ current  💾 
 my-project           🐛 bugfix/ABCD-9999-fix-critical-bug   ✅ current  💾 clean
 orders-api           🔧 chore/container-tags-script          ✅ current  💾 clean
 billing-service      🚀 release/2026-07-20_DEMO2026053300      ✅ current  💾 clean
-edge-proxy           🌿 hotfix/urgent                        ✅ current  💾 clean
+edge-proxy           🐛 hotfix/urgent                        ✅ current  💾 clean
+search-api           🌿 try-cache-warmup                     ✅ current  💾 clean
 
-🌿 Branches (5):
+🌿 Branches (7):
   🚧 feature:
     - dotfiles (ABCD-5678)
     - checkout-service (ABCD-1234)
   🐛 bugfix:
+    - edge-proxy [hotfix/urgent]
     - my-project (ABCD-9999)
   🔧 chore:
     - orders-api [chore/container-tags-script]
   🚀 release:
     - billing-service [release/2026-07-20_DEMO2026053300]
   🌿 unknown:
-    - edge-proxy [hotfix/urgent]
+    - search-api [try-cache-warmup]
 ```
+
+`bugfix/`, `fix/`, and `hotfix/` all group as bugfix. Config `branchPrefixes` adds more prefixes (see `docs/configuration.md`).
 
 ---
 
@@ -543,13 +547,13 @@ File changes
 ```text
 Repo                  Branch                            Sync       Files
 billing-service      🚀 release/2026-07-20_DEMO2026053300 ✅ current  💾 clean
-edge-proxy           🌿 hotfix/urgent                   ✅ current  💾 clean
+search-api           🌿 try-cache-warmup                ✅ current  💾 clean
 
 🌿 Branches (2):
   🚀 release:
     - billing-service [release/2026-07-20_DEMO2026053300]
   🌿 unknown:
-    - edge-proxy [hotfix/urgent]
+    - search-api [try-cache-warmup]
 ```
 
 ## Notes
