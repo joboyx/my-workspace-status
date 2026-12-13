@@ -27,6 +27,9 @@ pub(crate) mod explorer;
 pub(crate) mod fetch;
 pub(crate) mod fetch_claim;
 mod file_facts;
+// Only its tests use it until the event loop starts it.
+#[allow(dead_code)]
+mod fs_watch;
 mod gates;
 mod graph_focus;
 mod graph_load;
