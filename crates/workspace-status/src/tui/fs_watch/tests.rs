@@ -476,6 +476,22 @@ fn a_repo_moved_in_or_away_changes_the_layout() {
     let _ = fs::remove_dir_all(outside);
 }
 
+/// On Linux the watches go along with a moved folder.
+#[test]
+fn a_folder_moved_out_of_a_checkout_is_silent() {
+    let outside = unique_dir("ws-fs-watch-outside");
+    fs::create_dir_all(&outside).unwrap();
+    let mut live = Live::start(|root| write(root, "app/sub/deep/a.txt", "a\n"), &[]);
+    fs::rename(live.root.join("app/sub"), outside.join("sub")).unwrap();
+    live.until(&changed("app"));
+    live.settle();
+
+    write(&outside, "sub/deep/a.txt", "edited\n");
+    let before = live.sync("mark-1");
+    assert!(!before.contains(&changed("app")), "{before:?}");
+    let _ = fs::remove_dir_all(outside);
+}
+
 /// The checkout list stays the same in the tests of a replaced checkout.
 #[test]
 fn a_checkout_moved_away_and_back_is_still_watched() {
@@ -572,6 +588,36 @@ fn opening_watched_folders_and_files_is_no_event() {
     let first = events.recv_timeout(DEADLINE).unwrap().unwrap();
     assert_eq!(first.kind, EventKind::Create(CreateKind::File));
     assert_eq!(first.paths, [new]);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn events_lost_by_a_full_kernel_queue_ask_for_a_rescan() {
+    let root = unique_dir("ws-fs-watch-overflow");
+    write(&root, "a.txt", "a\n");
+    let (a, b) = (root.join("a.txt"), root.join("b.txt"));
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (sender, events) = std::sync::mpsc::channel();
+    // The thread that reads the events waits at the first one until the
+    // release, so the kernel has to queue the others.
+    let handler = move |event: notify::Result<notify::Event>| {
+        let _ = released.recv();
+        let _ = sender.send(event);
+    };
+    let mut system = SystemWatcher::new(handler, notify::Config::default()).unwrap();
+    system.watch(&root, RecursiveMode::NonRecursive).unwrap();
+
+    let queue_size = fs::read_to_string("/proc/sys/fs/inotify/max_queued_events").unwrap();
+    let queue_size: usize = queue_size.trim().parse().unwrap();
+    // Four events each time, so twice the queue.
+    for _ in 0..queue_size / 2 {
+        fs::rename(&a, &b).unwrap();
+        fs::rename(&b, &a).unwrap();
+    }
+    drop(release);
+    let mut seen = std::iter::from_fn(|| events.recv_timeout(DEADLINE).ok());
+    assert!(seen.any(|event| event.unwrap().need_rescan()));
     let _ = fs::remove_dir_all(root);
 }
 

@@ -417,7 +417,7 @@ In the automatic mode `ws` watches the workspace for file events and runs `git s
 - **Busy** is a checkout whose repo is outside the `No updates` group. **Quiet** is every other checkout. The focused checkout is never quiet.
 - The quiet check is a full round: it looks for new and removed repos, then checks every checkout. A repo or worktree that appears or goes starts one too, at most once every 3 s.
 - File events can be unavailable, for example on some network file systems or when the Linux inotify limit is reached. `ws` then uses the last row for the rest of the session and shows no warning.
-- Only a safety check or `r` finds these changes: an edit of a tracked file that also matches an ignore rule, and on Linux a repo made in an ignored folder.
+- Only a safety check or `r` finds these changes: an edit of a tracked file that also matches an ignore rule; on Linux a repo made in an ignored folder and a write through a memory map; on Windows a change whose event the system dropped.
 - An open overlay holds the checks back. They run when it closes.
 
 ### Shared background fetch

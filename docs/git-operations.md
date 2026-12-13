@@ -145,7 +145,7 @@ Every wrapper that takes a path puts `--` before it, so a file named `-f` or `HE
 | `process_repo` | `status --porcelain=v1 -z --branch --ahead-behind --untracked-files=all`, parsed by `parse_porcelain_v1_z`: the `## ` branch header is the first NUL record; a rename record is `XY new\0old\0` (new path first, unlike the text form `old -> new`) |
 | `process_repo` (merge probe) | `default_branch_or_guess` (else `main`) + `resolve_default_branch_tip_ref`, resolved once per checkout and shared with the snapshot row, + `merge-base --is-ancestor HEAD <tip>` + same-commit SHA compare. Same-commit as the default tip is open, not merged. |
 
-After `find_repos_with_config` (primaries; still skips dot-dirs), discovery lists linked worktrees under the workspace cwd, applies the same hiddenPaths / ignoredPaths / named-filter rules (filter on a primary includes its linked children, except those at or under an `ignoredPaths` entry; filter on a linked path includes only that path), dedupes by path (linked metadata wins), and runs `process_repo` with `checkout_kind` / `primary_repo`. Independent checkouts run with a cap of `FETCH_CONCURRENCY` (10; `WS_STATUS_FETCH_CONCURRENCY`) so a live watch tick is not one-repo-at-a-time. There is no inotify.
+After `find_repos_with_config` (primaries; still skips dot-dirs), discovery lists linked worktrees under the workspace cwd, applies the same hiddenPaths / ignoredPaths / named-filter rules (filter on a primary includes its linked children, except those at or under an `ignoredPaths` entry; filter on a linked path includes only that path), dedupes by path (linked metadata wins), and runs `process_repo` with `checkout_kind` / `primary_repo`. Independent checkouts run with a cap of `FETCH_CONCURRENCY` (10; `WS_STATUS_FETCH_CONCURRENCY`) so a full live round is not one-repo-at-a-time.
 
 The TUI live path runs `process_repo_live`. It gives the same snapshot, but a repo whose refs did not change costs one process, `git status`. All other commands of a check read refs only (default branch and tip, merge state, `HEAD` sha, local branches, upstream rewrite), so their answers are reused while all of these stay the same:
 
@@ -439,4 +439,4 @@ Progress is `Fetching n/N…` as each checkout finishes. Mixed kinds paint `Fetc
 
 Quit drops remotes that have not started. In-flight git is stopped once the terminal is restored (`git::stop_running_git`: `SIGTERM`, then `SIGKILL` after 2 s). A pull that stashed local changes still pops them before `ws` exits.
 
-Watch/status collect (`discover_checkouts` / `process_repo_live`) uses the non-remote lane, so a stalled fetch does not hold it up. A live tick is not one-repo-at-a-time. There is no inotify.
+Watch/status collect (`discover_checkouts` / `process_repo_live`) uses the non-remote lane, so a stalled fetch does not hold it up. A full live round is not one-repo-at-a-time. When a round or a single check starts: [configuration.md](./configuration.md) → **Live refresh**.
