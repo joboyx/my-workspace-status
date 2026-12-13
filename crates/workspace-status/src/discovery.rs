@@ -818,13 +818,50 @@ pub fn collect_snapshots(
     only_repos: Option<&BTreeSet<String>>,
     fetch_concurrency: usize,
 ) -> Vec<RepoSnapshot> {
+    check_discovered(
+        cwd,
+        config,
+        only_repos,
+        fetch_concurrency,
+        move |path, cwd, override_name, meta| {
+            process_repo(path, cwd, do_fetch, override_name, meta)
+        },
+    )
+}
+
+/// [`collect_snapshots`] with no fetch, and with what the next
+/// [`process_repo_live`] of each checkout may reuse.
+pub(crate) fn collect_live_snapshots(
+    cwd: &Path,
+    config: &WorkspaceStatusConfig,
+    only_repos: Option<&BTreeSet<String>>,
+    fetch_concurrency: usize,
+) -> Vec<(RepoSnapshot, Option<Arc<RefsCheck>>)> {
+    check_discovered(
+        cwd,
+        config,
+        only_repos,
+        fetch_concurrency,
+        |path, cwd, override_name, meta| process_repo_live(path, cwd, override_name, meta, None),
+    )
+}
+
+/// Run `check` on each discovered checkout, in parallel, and keep the
+/// answers in discovery order.
+fn check_discovered<T: Send + 'static>(
+    cwd: &Path,
+    config: &WorkspaceStatusConfig,
+    only_repos: Option<&BTreeSet<String>>,
+    fetch_concurrency: usize,
+    check: impl Fn(&str, &Path, Option<&str>, &RepoCheckoutMeta) -> Option<T> + Send + Sync + 'static,
+) -> Vec<T> {
     let entries = discover_checkouts(cwd, config, only_repos);
     let cwd = cwd.to_path_buf();
     map_with_concurrency(
         entries,
         fetch_concurrency,
         move |(repo_path, meta, override_name)| {
-            process_repo(&repo_path, &cwd, do_fetch, override_name.as_deref(), &meta)
+            check(&repo_path, &cwd, override_name.as_deref(), &meta)
         },
     )
     .into_iter()

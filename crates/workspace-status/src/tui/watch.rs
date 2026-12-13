@@ -1,4 +1,6 @@
-//! Live snapshot poll. `WS_STATUS_WATCH_MS=0` disables.
+//! Live refresh: its mode (`WS_STATUS_WATCH_MS`), and the row signatures
+//! that flash a row whose checkout changed. When each checkout is checked
+//! is [`super::refresh_plan`].
 //!
 //! A checkout whose `git status` failed shows as the live-refresh outage
 //! ([`super::outage::OutageSource::LiveRefresh`]), with the toast text from
@@ -22,45 +24,41 @@ use super::file_facts::FileFactsCache;
 use super::icons::{status_letter_from_change, upstream_rewrite_text};
 use super::tree::{NodeKind, TreeNode, VisibleRow};
 
-/// Default poll period.
-pub const DEFAULT_WATCH_MS: u64 = 3000;
-/// Faster than this spends more time in git than in the UI.
+/// Shortest plain-timer period. Faster than this spends more time in git
+/// than in the UI.
 pub const MIN_WATCH_MS: u64 = 500;
 /// How long a changed row stays highlighted.
 pub const FLASH_MS: u64 = 800;
 /// Repaint cadence while a flash is decaying (`FLASH_MS / 8`, floor 120).
 pub const FLASH_TICK_MS: u64 = 120;
 
-/// Poll period: a valid `WS_STATUS_WATCH_MS` (`raw`, an integer >= 0) wins, then
-/// the config `watchMs` value, then [`DEFAULT_WATCH_MS`]. `0` disables. Values below
-/// [`MIN_WATCH_MS`] clamp up. A missing, empty, negative, or non-numeric env
-/// value falls through to the config value.
-pub fn watch_interval_ms(raw: Option<&str>, config: Option<u64>) -> u64 {
+/// How the live refresh runs. Resolved once at startup by [`watch_mode`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WatchMode {
+    /// A checkout is checked when its files change, with slow safety checks
+    /// behind it ([`super::refresh_plan::RefreshPlan`]).
+    #[default]
+    Auto,
+    /// No automatic refresh (`0`).
+    Off,
+    /// Every checkout every this many ms, with no file watcher.
+    Every(u64),
+}
+
+/// Live-refresh mode: a valid `WS_STATUS_WATCH_MS` (`raw`, an integer >= 0)
+/// wins, then the config `watchMs` value, then [`WatchMode::Auto`]. `0` is
+/// [`WatchMode::Off`]; values below [`MIN_WATCH_MS`] clamp up. A missing,
+/// empty, negative, or non-numeric env value falls through to the config
+/// value.
+pub fn watch_mode(raw: Option<&str>, config: Option<u64>) -> WatchMode {
     let from_env = raw
         .and_then(|raw| raw.parse::<i64>().ok())
         .and_then(|n| u64::try_from(n).ok());
     match from_env.or(config) {
-        None => DEFAULT_WATCH_MS,
-        Some(0) => 0,
-        Some(n) => n.max(MIN_WATCH_MS),
+        None => WatchMode::Auto,
+        Some(0) => WatchMode::Off,
+        Some(ms) => WatchMode::Every(ms.max(MIN_WATCH_MS)),
     }
-}
-
-/// Remaining milliseconds until the next poll, from when this interval started.
-///
-/// A slow full-workspace collect must not push the next tick out by the
-/// collect duration. `interval_ms == 0` disables (`u64::MAX`).
-pub fn watch_remain_ms(interval_started: Instant, now: Instant, interval_ms: u64) -> u64 {
-    if interval_ms == 0 {
-        return u64::MAX;
-    }
-    interval_ms.saturating_sub(now.saturating_duration_since(interval_started).as_millis() as u64)
-}
-
-#[cfg(test)]
-/// True when a live-watch poll is due. `interval_ms == 0` never fires.
-pub fn watch_tick_due(interval_started: Instant, now: Instant, interval_ms: u64) -> bool {
-    interval_ms > 0 && watch_remain_ms(interval_started, now, interval_ms) == 0
 }
 
 /// Watch identity for one checkout row.
@@ -98,7 +96,7 @@ pub fn checkout_watch_identity(repo: &WorkspaceRepoSnapshot) -> String {
     )
 }
 
-/// Outage toast text of the live-refresh poll for the checkout rows the
+/// Outage toast text of the live refresh for the checkout rows the
 /// tree shows (`repos`, in snapshot order): `git status (<repo>): status
 /// failed` for the first row whose `git status` failed
 /// ([`STATUS_FAILED_NOTE`]), then ` +<n> more` when more rows failed.
@@ -676,44 +674,24 @@ mod tests {
     }
 
     #[test]
-    fn zero_disables() {
-        assert_eq!(watch_interval_ms(Some("0"), None), 0);
-    }
-
-    #[test]
-    fn default_and_clamp() {
-        assert_eq!(watch_interval_ms(None, None), DEFAULT_WATCH_MS);
-        assert_eq!(watch_interval_ms(Some(""), None), DEFAULT_WATCH_MS);
-        assert_eq!(watch_interval_ms(Some("-1"), None), DEFAULT_WATCH_MS);
-        assert_eq!(watch_interval_ms(Some("abc"), None), DEFAULT_WATCH_MS);
-        assert_eq!(watch_interval_ms(Some("100"), None), MIN_WATCH_MS);
-        assert_eq!(watch_interval_ms(Some("5000"), None), 5000);
-    }
-
-    #[test]
-    fn watch_interval_ms_env_beats_config_and_bad_env_falls_through() {
-        assert_eq!(
-            watch_interval_ms(None, Some(4000)),
-            4000,
-            "config when env unset"
-        );
-        assert_eq!(watch_interval_ms(None, Some(0)), 0, "config 0 disables");
-        assert_eq!(
-            watch_interval_ms(None, Some(1)),
-            MIN_WATCH_MS,
-            "config clamps like env"
-        );
-        assert_eq!(
-            watch_interval_ms(Some("0"), Some(4000)),
-            0,
-            "valid env wins"
-        );
+    fn a_valid_env_value_wins_then_config_then_automatic() {
+        use WatchMode::{Auto, Every, Off};
+        let table = [
+            (None, None, Auto),
+            (None, Some(4000), Every(4000)),
+            (None, Some(0), Off),
+            (None, Some(1), Every(500)),
+            (Some("0"), None, Off),
+            (Some("0"), Some(4000), Off),
+            (Some("100"), None, Every(500)),
+            (Some("5000"), Some(0), Every(5000)),
+        ];
+        for (env, config, mode) in table {
+            assert_eq!(watch_mode(env, config), mode, "{env:?} {config:?}");
+        }
         for bad in ["", "abc", "-1"] {
-            assert_eq!(
-                watch_interval_ms(Some(bad), Some(4000)),
-                4000,
-                "env {bad:?}"
-            );
+            assert_eq!(watch_mode(Some(bad), None), Auto, "env {bad:?}");
+            assert_eq!(watch_mode(Some(bad), Some(4000)), Every(4000));
         }
     }
 
@@ -778,29 +756,6 @@ mod tests {
                 })
                 .collect(),
         }
-    }
-
-    #[test]
-    fn next_tick_is_from_interval_start_not_collect_end() {
-        let started = Instant::now();
-        let after_collect = started + Duration::from_millis(2000);
-        assert_eq!(watch_remain_ms(started, after_collect, 3000), 1000);
-        assert!(!watch_tick_due(started, after_collect, 3000));
-        assert!(watch_tick_due(
-            started,
-            started + Duration::from_millis(3000),
-            3000
-        ));
-        assert_eq!(
-            watch_remain_ms(started, started + Duration::from_millis(2000), 0),
-            u64::MAX
-        );
-        // Stamping after collect would leave a full interval — that is the bug.
-        let stamped_after_collect = after_collect;
-        assert_eq!(
-            watch_remain_ms(stamped_after_collect, after_collect, 3000),
-            3000
-        );
     }
 
     #[test]

@@ -98,7 +98,7 @@ impl RefsStamp {
 
 /// The git dir of the checkout at `dir`: `.git`, or the directory a `.git`
 /// file (linked worktree, submodule) names.
-fn git_dir(dir: &Path) -> io::Result<PathBuf> {
+pub(crate) fn git_dir(dir: &Path) -> io::Result<PathBuf> {
     let dot_git = dir.join(".git");
     if fs::metadata(&dot_git)?.is_dir() {
         return Ok(dot_git);
@@ -112,7 +112,7 @@ fn git_dir(dir: &Path) -> io::Result<PathBuf> {
 
 /// The git dir that holds the shared refs: the one a linked worktree's
 /// `commondir` file names, else `git_dir` itself.
-fn common_dir(git_dir: &Path) -> io::Result<PathBuf> {
+pub(crate) fn common_dir(git_dir: &Path) -> io::Result<PathBuf> {
     match fs::read_to_string(git_dir.join("commondir")) {
         Ok(target) => Ok(git_dir.join(target.trim_end_matches(['\r', '\n']))),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(git_dir.to_path_buf()),

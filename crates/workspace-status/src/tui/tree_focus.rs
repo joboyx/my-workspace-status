@@ -14,11 +14,12 @@
 //! [`super::ui_state_store::load_tree_focus`] and
 //! [`super::ui_state_store::save_tree_focus`].
 
-use std::collections::BTreeMap;
 use std::ops::Range;
 
 use crate::helpers::{is_counted_local_branch, is_default_branch};
-use crate::snapshot::{WorkspaceRepoSnapshot, WorkspaceSnapshot};
+use crate::snapshot::WorkspaceSnapshot;
+
+use super::tree::repo_families;
 
 /// A parsed focus query.
 ///
@@ -154,13 +155,8 @@ pub struct FocusSplit {
 /// checkout's own `repo` path. An empty focus puts every family and every
 /// checkout in the focused part.
 pub fn split_by_focus(focus: &TreeFocus, visible: &WorkspaceSnapshot) -> FocusSplit {
-    let mut families: BTreeMap<&str, Vec<&WorkspaceRepoSnapshot>> = BTreeMap::new();
-    for repo in &visible.repos {
-        let key = repo.primary_repo.as_deref().unwrap_or(&repo.repo);
-        families.entry(key).or_default().push(repo);
-    }
     let mut split = FocusSplit::default();
-    for (primary_path, members) in families {
+    for (primary_path, members) in repo_families(&visible.repos) {
         let kept_checkout_paths: Vec<String> = members
             .iter()
             .filter(|m| checkout_kept(focus, primary_path, &m.repo, &m.branch))

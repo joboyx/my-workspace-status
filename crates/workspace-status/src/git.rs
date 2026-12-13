@@ -161,10 +161,10 @@ pub fn resolve_git_binary(env_value: Option<&str>, config: Option<&Path>) -> Pat
 /// wall-clock deadlines apply to it.
 ///
 /// `GIT_OPTIONAL_LOCKS=0` stops git from taking `.git/index.lock` for
-/// background refreshes (git-status(1), "BACKGROUND REFRESH"). `ws` polls
-/// every repo every few seconds; without this, a poll can collide with a
-/// concurrent `ws` instance or a manual `git add`/`commit`/`checkout` and
-/// fail with `Unable to create '.git/index.lock': File exists`. The flag
+/// background refreshes (git-status(1), "BACKGROUND REFRESH"). `ws` checks a
+/// repo right after another program changed it; without this, that check can
+/// collide with the program's next git command, or with a concurrent `ws`,
+/// and fail with `Unable to create '.git/index.lock': File exists`. The flag
 /// only skips *optional* locks — write commands still take the locks they
 /// need, so it is safe on every spawn, read or write.
 ///

@@ -81,6 +81,7 @@ mod pty_explorer_inner_file_tabs;
 mod pty_explorer_tab;
 mod pty_fake_forge_shows_pr_badges;
 mod pty_fetch_local_remote_marks_behind;
+mod pty_file_events_refresh;
 mod pty_focus_feature_marks_partial_family;
 mod pty_focus_outside_row_opens;
 mod pty_focus_palette_rows_and_clear_reason;

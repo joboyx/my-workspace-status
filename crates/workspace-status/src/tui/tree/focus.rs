@@ -31,7 +31,7 @@ pub const OUTSIDE_FOCUS_GROUP_ID: &str = "group:outside-focus";
 pub(super) fn focused_children(
     focus: &TreeFocus,
     snapshot: &WorkspaceSnapshot,
-    families: BTreeMap<String, Vec<&WorkspaceRepoSnapshot>>,
+    families: BTreeMap<&str, Vec<&WorkspaceRepoSnapshot>>,
     tree_mode: bool,
 ) -> (Vec<TreeNode>, FocusChip) {
     let split = split_by_focus(focus, snapshot);
@@ -41,7 +41,7 @@ pub(super) fn focused_children(
     for (primary, members) in families {
         let Some(family) = split.focused.iter().find(|f| f.primary_path == primary) else {
             let needs = family_needs_attention(&members);
-            let nodes = family_nodes(&primary, members, tree_mode);
+            let nodes = family_nodes(primary, members, tree_mode);
             if needs {
                 outside_attention.extend(nodes);
             } else {
@@ -62,11 +62,11 @@ pub(super) fn focused_children(
         let needs = family_needs_attention(&kept);
         let nodes = if is_container && family.is_partial() {
             sort_family_members(&mut kept);
-            let mut container = family_container(&primary, kept, tree_mode);
+            let mut container = family_container(primary, kept, tree_mode);
             container.chrome.checkout_total = family.checkout_count;
             vec![container]
         } else {
-            family_nodes(&primary, kept, tree_mode)
+            family_nodes(primary, kept, tree_mode)
         };
         focused.push((needs, nodes));
     }

@@ -64,6 +64,7 @@ use super::explorer::{list_dir, ExplorerEntry};
 use super::fetch::scheduled_fetch_failure_text;
 use super::fetch_claim::{try_claim_background_fetch, BackgroundFetchClaim};
 use super::file_facts::{collect_repo_file_facts, RepoFileFacts};
+use super::fs_watch::WatchedCheckout;
 use super::graph_load::{
     autoload_limit, autoload_skip, load_commit_card, load_graph_model_window, merge_autoload,
     should_autoload, GraphIdentity, ShouldAutoload,
@@ -92,9 +93,11 @@ use super::tabs::{ComparePickerKind, ComparePickerRows, WorktreeFile};
 use super::viewed::workspace_store_id;
 
 mod job_release;
+mod live_refresh;
 
 use job_release::JobRelease;
 pub(crate) use job_release::{in_worker_job, note_worker_panic_at, run_job, JobResult};
+use live_refresh::LiveRefresh;
 
 /// Blocking work that produces one [`JobOutcome`].
 pub(crate) type JobWork = Box<dyn FnOnce() -> JobOutcome + Send>;
@@ -110,6 +113,8 @@ pub(crate) enum JobOutcome {
     Discovered {
         gen: u64,
         entries: Vec<(String, RepoCheckoutMeta, Option<String>)>,
+        /// The same checkouts, for the file watcher.
+        watched: Vec<WatchedCheckout>,
     },
     RepoStatus {
         gen: u64,
@@ -118,7 +123,7 @@ pub(crate) enum JobOutcome {
         /// Disk facts of the dirty files of `snap`, read on the worker.
         /// `None` with no `snap`.
         facts: Option<RepoFileFacts>,
-        /// What the next watch poll of this checkout may reuse.
+        /// What the next live check of this checkout may reuse.
         refs_check: Option<Arc<RefsCheck>>,
     },
     /// One viewed or comment store save: the merged bucket or the error.
@@ -1009,8 +1014,10 @@ pub(crate) struct Interpreter {
     sched: Scheduler,
     metas: HashMap<String, (RepoCheckoutMeta, Option<String>)>,
     /// Ref-derived fields of the last accepted status, per checkout path. A
-    /// watch poll reuses them while the refs did not change.
+    /// live check reuses them while the refs did not change.
     refs_checks: HashMap<String, Arc<RefsCheck>>,
+    /// When the live refresh checks which checkout, and its file watcher.
+    refresh: LiveRefresh,
     pane_req: Option<RightPaneRequest>,
     writes: VecDeque<WriteJob>,
     remote: RemoteQueue,
@@ -1172,6 +1179,7 @@ impl Interpreter {
             sched: Scheduler::new(cap),
             metas: HashMap::new(),
             refs_checks: HashMap::new(),
+            refresh: LiveRefresh::off(),
             pane_req: None,
             writes: VecDeque::new(),
             remote: RemoteQueue::new(),
@@ -2068,9 +2076,11 @@ impl Interpreter {
     /// search-in-files preview read, the focused line's blame, the card of
     /// an open commit popover off the graph, an older graph page for a
     /// pending blame reveal (dropped once the graph pane loses focus), and
-    /// the viewed / comment store saves the state asks for.
+    /// the viewed / comment store saves the state asks for. Also tells the
+    /// file watcher which file an Explorer tab shows.
     fn after_change(&mut self, state: &mut AppState) {
         self.queue_store_saves(state);
+        self.refresh.count_shown_file(state);
         self.search_live
             .store(state.search_files_live_gen(), Ordering::Relaxed);
         if let Some(job) = state.search_preview_request() {
@@ -2256,6 +2266,7 @@ impl Interpreter {
             let id = req.id;
             match req.kind {
                 SpawnKind::Discover { gen, .. } => {
+                    self.refresh.full_round_starts();
                     let cwd = opts.cwd.clone();
                     let config = discover_config(&opts.config);
                     let filter = state.snapshot.filter_repos.clone();
@@ -2265,13 +2276,22 @@ impl Interpreter {
                         Box::new(move || {
                             let only = filter_repo_set(&filter);
                             let entries = discover_checkouts(&cwd, &config, only.as_ref());
-                            JobOutcome::Discovered { gen, entries }
+                            let watched = entries
+                                .iter()
+                                .filter_map(|(path, ..)| WatchedCheckout::read(&cwd, path))
+                                .collect();
+                            JobOutcome::Discovered {
+                                gen,
+                                entries,
+                                watched,
+                            }
                         }),
                     );
                 }
                 SpawnKind::ProcessRepo {
                     gen, path, fresh, ..
                 } => {
+                    self.refresh.check_starts(&path);
                     let cwd = opts.cwd.clone();
                     let previous = if fresh {
                         None
@@ -2459,13 +2479,18 @@ impl Interpreter {
     ) {
         let _ = self.finish_job(id);
         match outcome {
-            JobOutcome::Discovered { gen, entries } => {
+            JobOutcome::Discovered {
+                gen,
+                entries,
+                watched,
+            } => {
                 let keep: Vec<String> = entries.iter().map(|(p, _, _)| p.clone()).collect();
                 let decision = self.sched.on_discovered(gen, keep.clone());
                 if decision == ApplyDecision::Ignore {
                     return;
                 }
                 drop_undiscovered_checkouts(state, &keep);
+                self.refresh.set_checkouts(keep, watched);
                 self.metas = entries
                     .into_iter()
                     .map(|(path, meta, ov)| (path, (meta, ov)))
@@ -3008,6 +3033,7 @@ impl Interpreter {
             if let Some(relist) = state.explorer_status_relist(path) {
                 self.schedule(state, opts, relist, &Action::None);
             }
+            self.refresh.keep_skipped_reload(state, path);
         }
         self.queue_due_pr_lookups(state, opts);
         if let (Some(focus), Some(before)) = (focused, before) {

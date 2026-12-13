@@ -70,7 +70,7 @@ pub const ONLY_WORKSPACE_TAB_OPEN: &str = "only the Workspace tab is open";
 pub const SWITCH_TO_WORKSPACE_TAB: &str = "Switch to Workspace tab";
 /// File view body for a file with a NUL byte near the start.
 pub const FILE_IS_BINARY: &str = "binary file — e opens it in the editor";
-/// Status when the watch poll finds the active Explorer inner file gone.
+/// Status when the live refresh finds the active Explorer inner file gone.
 /// The inner tab stays open on the last content.
 pub const FILE_DELETED: &str = "file deleted";
 
@@ -885,7 +885,7 @@ pub struct ExplorerTab {
     pub dir_req: u64,
     /// Status paths that sent a folder re-list (the Explorer status
     /// re-list), so a path a listing never shows does not re-list on every
-    /// poll. Only the path that first finds a folder stale is marked;
+    /// check. Only the path that first finds a folder stale is marked;
     /// pruned to the live status paths.
     pub status_relisted: HashSet<String>,
     /// Inner file tabs in paint order.

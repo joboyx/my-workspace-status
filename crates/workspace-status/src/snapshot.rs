@@ -301,25 +301,30 @@ pub(crate) fn checkout_is_hidden(repo: &WorkspaceRepoSnapshot, hidden: &[String]
     })
 }
 
-/// Visible snapshot: hidden stay out unless shown or named.
+/// Visible checkouts: hidden stay out unless shown or named.
 ///
 /// Hidden includes linked children of a hidden primary. Do not
 /// retag those rows `hidden`; they still return with `show_hidden`.
 /// Naming a primary in `filter_repos` also keeps its linked children.
-pub fn visible_workspace_snapshot(snapshot: &WorkspaceSnapshot) -> WorkspaceSnapshot {
+pub(crate) fn visible_checkouts(
+    snapshot: &WorkspaceSnapshot,
+    show_hidden: bool,
+) -> impl Iterator<Item = &WorkspaceRepoSnapshot> {
     let named: BTreeSet<&str> = snapshot.filter_repos.iter().map(String::as_str).collect();
-    let repos = snapshot
-        .repos
-        .iter()
-        .filter(|repo| {
-            snapshot.show_hidden
-                || named.contains(repo.repo.as_str())
-                || repo
-                    .primary_repo
-                    .as_deref()
-                    .is_some_and(|primary| named.contains(primary))
-                || !checkout_is_hidden(repo, &snapshot.hidden_paths)
-        })
+    snapshot.repos.iter().filter(move |repo| {
+        show_hidden
+            || named.contains(repo.repo.as_str())
+            || repo
+                .primary_repo
+                .as_deref()
+                .is_some_and(|primary| named.contains(primary))
+            || !checkout_is_hidden(repo, &snapshot.hidden_paths)
+    })
+}
+
+/// Snapshot of the [`visible_checkouts`].
+pub fn visible_workspace_snapshot(snapshot: &WorkspaceSnapshot) -> WorkspaceSnapshot {
+    let repos = visible_checkouts(snapshot, snapshot.show_hidden)
         .cloned()
         .collect();
     WorkspaceSnapshot {

@@ -30,6 +30,7 @@ use notify::event::{CreateKind, ModifyKind, RemoveKind, RenameMode};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
+use crate::refs_stamp::{common_dir, git_dir};
 use map::{Change, Checkout, CheckoutMap, Found};
 
 /// One watch covers a whole folder tree here. Elsewhere (inotify) a watch
@@ -66,6 +67,19 @@ pub(crate) struct WatchedCheckout {
     /// Git dir that holds the shared refs. The same as `git_dir` unless the
     /// checkout is a linked worktree.
     pub(crate) common_dir: PathBuf,
+}
+
+impl WatchedCheckout {
+    /// The checkout at `path` in the workspace at `root`, or `None` when its
+    /// git dir cannot be read. Reads files, so not for the loop thread.
+    pub(crate) fn read(root: &Path, path: &str) -> Option<Self> {
+        let git_dir = git_dir(&root.join(path)).ok()?;
+        Some(Self {
+            path: path.to_string(),
+            common_dir: common_dir(&git_dir).ok()?,
+            git_dir,
+        })
+    }
 }
 
 /// A running file watcher. Dropping it stops the watching.

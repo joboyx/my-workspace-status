@@ -2822,7 +2822,7 @@ impl AppState {
         self.sync_live_refresh_outage(Instant::now());
     }
 
-    /// Apply a watch poll. Keeps fold / focus / scroll. Flashes only rows
+    /// Apply a live refresh. Keeps fold / focus / scroll. Flashes only rows
     /// whose identity actually changed.
     ///
     /// Rebuilds the rows once, through [`Self::apply_snapshot`]: that step

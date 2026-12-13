@@ -18,7 +18,6 @@ use crate::tui::split::{
 };
 use crate::tui::status::StatusKind;
 use crate::tui::ui_state_store::load_ui_state;
-use crate::tui::watch::watch_interval_ms;
 use workspace_status_graph::{Commit, GraphModel, GraphRef, Stash};
 
 /// Palette gate for the catalog row titled `title`.
@@ -1698,9 +1697,7 @@ fn resize_does_not_dismiss_revert_confirm() {
 }
 
 #[test]
-fn watch_zero_is_disable_and_refresh_keeps_focus() {
-    assert_eq!(watch_interval_ms(Some("0"), None), 0);
-    assert!(watch_interval_ms(Some("2000"), None) >= 500);
+fn watch_refresh_keeps_focus() {
     let mut app = state();
     focus_file(&mut app, "README.md");
     let id = app.focused_row().unwrap().id.clone();
@@ -4675,7 +4672,8 @@ fn file_writes_on_git_fixture_honor_revert_confirm() {
     fs::write(repo_dir.join("README.md"), "# dirty\n").unwrap();
 
     let config = WorkspaceStatusConfig::with_defaults();
-    let snapshot = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let snapshot =
+        collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let mut app = AppState::new(workspace.clone(), snapshot, true);
     focus_file(&mut app, "README.md");
     match app.dispatch(Action::Stage) {
@@ -5542,7 +5540,8 @@ fn stash_and_branch_git_fixture_honor_confirm() {
     fs::write(repo_dir.join("README.md"), "# dirty\n").unwrap();
 
     let config = WorkspaceStatusConfig::with_defaults();
-    let snapshot = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let snapshot =
+        collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let mut app = AppState::new(workspace.clone(), snapshot, true);
     focus_file(&mut app, "README.md");
     app.open_stash_menu("app".into(), latest_stash(&repo_dir));
@@ -5899,23 +5898,10 @@ fn fetch_tick_includes_linked_worktrees_skips_hidden() {
     // The background tick leaves the status slot alone.
     assert_eq!(app.status, "");
     assert_eq!(app.dispatch(Action::WatchTick), Effect::WatchRefresh);
-    assert_eq!(watch_interval_ms(Some("0"), None), 0);
-    assert_ne!(
-        crate::tui::fetch::fetch_interval_ms(Some("0"), None),
-        watch_interval_ms(Some("0"), None) + 1
-    );
     assert_eq!(crate::tui::fetch::fetch_interval_ms(Some("0"), None), 0);
-    assert_eq!(
-        watch_interval_ms(None, None),
-        crate::tui::watch::DEFAULT_WATCH_MS
-    );
     assert_eq!(
         crate::tui::fetch::fetch_interval_ms(None, None),
         crate::tui::fetch::DEFAULT_FETCH_MS
-    );
-    assert_ne!(
-        crate::tui::fetch::DEFAULT_FETCH_MS,
-        crate::tui::watch::DEFAULT_WATCH_MS
     );
 }
 

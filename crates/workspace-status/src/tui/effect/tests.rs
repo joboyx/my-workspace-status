@@ -33,6 +33,7 @@ pub(super) fn opts(state: &AppState) -> TuiOpts {
     TuiOpts {
         cwd: state.cwd.clone(),
         snapshot: state.snapshot.clone(),
+        refresh_seed: Default::default(),
         config: WorkspaceStatusConfig::with_defaults(),
         settings: crate::settings::Settings::resolve(&Default::default(), |_| None),
         start_fetch: false,
@@ -5273,6 +5274,7 @@ fn reload_that_discovers_nothing_ends_the_collect() {
         JobOutcome::Discovered {
             gen,
             entries: vec![],
+            watched: vec![],
         },
     );
     assert!(state.snapshot.repos.is_empty(), "no checkout is left");
@@ -5347,8 +5349,8 @@ fn status_git_runs(
     runs
 }
 
-/// An idle watch poll costs one git process per checkout. A reload reads
-/// every field from git again, and the poll after it is cheap again.
+/// An idle full round costs one git process per checkout. A reload reads
+/// every field from git again, and the round after it is cheap again.
 #[test]
 fn a_watch_poll_of_an_unchanged_repo_runs_one_git_and_a_reload_runs_them_all() {
     let (root, mut state) = git_app_state("ws-effect-watch-cheap", "main", false);

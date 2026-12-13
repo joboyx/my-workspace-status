@@ -10,7 +10,8 @@ use crate::helpers::{
     STATUS_FAILED_NOTE,
 };
 use crate::snapshot::{
-    CheckoutKind, FileChange, SyncStatus, WorkspaceRepoSnapshot, WorkspaceSnapshot,
+    visible_checkouts, CheckoutKind, FileChange, SyncStatus, WorkspaceRepoSnapshot,
+    WorkspaceSnapshot,
 };
 
 use super::icons::{
@@ -226,15 +227,7 @@ pub fn build_focused_tree(
     workspace_label: &str,
     focus: Option<&TreeFocus>,
 ) -> TreeNode {
-    let mut families: BTreeMap<String, Vec<&WorkspaceRepoSnapshot>> = BTreeMap::new();
-    for repo in &snapshot.repos {
-        let key = repo
-            .primary_repo
-            .clone()
-            .unwrap_or_else(|| repo.repo.clone());
-        families.entry(key).or_default().push(repo);
-    }
-
+    let families = repo_families(&snapshot.repos);
     let (children, focus_chip) = match focus.filter(|focus| !focus.is_empty()) {
         Some(focus) => {
             let (children, chip) = focus::focused_children(focus, snapshot, families, tree_mode);
@@ -245,7 +238,7 @@ pub fn build_focused_tree(
                 .into_iter()
                 .map(|(primary, members)| {
                     let needs = family_needs_attention(&members);
-                    (needs, family_nodes(&primary, members, tree_mode))
+                    (needs, family_nodes(primary, members, tree_mode))
                 })
                 .collect();
             (with_no_updates_group(nodes), None)
@@ -357,6 +350,33 @@ fn sync_summary(snapshots: &[WorkspaceRepoSnapshot]) -> String {
     } else {
         parts.join(", ")
     }
+}
+
+/// Checkout rows by family: a primary checkout and its linked worktrees,
+/// keyed by the path of the primary.
+pub(super) fn repo_families<'a>(
+    repos: impl IntoIterator<Item = &'a WorkspaceRepoSnapshot>,
+) -> BTreeMap<&'a str, Vec<&'a WorkspaceRepoSnapshot>> {
+    let mut families: BTreeMap<&str, Vec<&WorkspaceRepoSnapshot>> = BTreeMap::new();
+    for repo in repos {
+        let key = repo.primary_repo.as_deref().unwrap_or(&repo.repo);
+        families.entry(key).or_default().push(repo);
+    }
+    families
+}
+
+/// Paths of the checkouts in the tree whose family is outside the
+/// `No updates` group.
+pub(super) fn attention_checkouts(
+    snapshot: &WorkspaceSnapshot,
+    show_hidden: bool,
+) -> HashSet<&str> {
+    repo_families(visible_checkouts(snapshot, show_hidden))
+        .into_values()
+        .filter(|members| family_needs_attention(members))
+        .flatten()
+        .map(|member| member.repo.as_str())
+        .collect()
 }
 
 fn family_needs_attention(members: &[&WorkspaceRepoSnapshot]) -> bool {

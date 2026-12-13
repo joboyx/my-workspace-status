@@ -14,7 +14,7 @@ use super::store_save::StoreKind;
 /// Why a workspace collect was started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CollectionKind {
-    /// Live watch poll.
+    /// Live refresh.
     Watch,
     /// `r` on the workspace / No-updates row, or a post-write refresh.
     Reload,
@@ -30,7 +30,7 @@ pub enum SpawnKind {
         gen: u64,
         path: String,
         focused: bool,
-        /// Read every field from git again: a reload, not a watch poll.
+        /// Read every field from git again: a reload, not a live refresh.
         fresh: bool,
     },
     /// Right-pane `git log` / diff.
@@ -260,6 +260,17 @@ impl Scheduler {
         true
     }
 
+    /// Watch check of `paths` only: a collect with no discover. False, with
+    /// nothing queued, when a collect already runs.
+    pub fn on_watch_checkouts(&mut self, paths: Vec<String>, focused: Option<String>) -> bool {
+        if self.collection.is_some() {
+            return false;
+        }
+        let gen = self.open_collection(CollectionKind::Watch, focused);
+        self.on_discovered(gen, paths);
+        true
+    }
+
     /// Full workspace reload (`r` on workspace / after a write).
     pub fn on_reload_snapshot(&mut self, focused: Option<String>) -> bool {
         if self.collection.is_some() {
@@ -274,6 +285,12 @@ impl Scheduler {
     }
 
     fn start_collection(&mut self, kind: CollectionKind, focused: Option<String>) {
+        let gen = self.open_collection(kind, focused);
+        self.user_queue.push_back(SpawnKind::Discover { gen, kind });
+    }
+
+    /// Make a new collect the running one. Returns its generation.
+    fn open_collection(&mut self, kind: CollectionKind, focused: Option<String>) -> u64 {
         let gen = self.next_collection_gen;
         self.next_collection_gen += 1;
         self.latched_watch = false;
@@ -284,7 +301,7 @@ impl Scheduler {
             discovered: false,
             focused,
         });
-        self.user_queue.push_back(SpawnKind::Discover { gen, kind });
+        gen
     }
 
     /// Single-checkout `r`. Bumps that path's expected gen via a new collect token.

@@ -43,6 +43,7 @@ use super::event_pump::{
     overlay_blocks_background_ticks, BusyAction,
 };
 use super::fetch_claim::unix_now_ms;
+use super::fs_watch::{FsWatcher, WatchMessage, WatchMessages};
 use super::hyperlink::{link_cells, write_links};
 use super::keys::{drop_g_chord_echo_at, held_nav_key, is_half_page_chord, KeyStrokeOrigin};
 use super::pointer_shape::{shape_for, TermPointer};
@@ -55,7 +56,7 @@ use super::term_caps::{TermReply, QUERY};
 use super::term_progress::{progress_for, TermProgress};
 use super::tty::{poll_event, read_event_origin, take_term_replies, TtyEvent};
 use super::undercurl::{undercurl_cells, write_undercurls};
-use super::watch::watch_remain_ms;
+use super::watch::WatchMode;
 
 const INPUT_BATCH: usize = 8;
 
@@ -360,11 +361,11 @@ struct LoopCtx<'a> {
     join: JobJoinSet,
     presenter: Presenter,
     input: InputBridge,
-    last_watch: Instant,
+    /// What the file watcher says ([`WatchMode::Auto`]).
+    watch: Option<WatchMessages>,
     last_fetch: Instant,
     /// Start of the last PR poll cycle (launch: the first badge lookups).
     last_pr_poll: Instant,
-    watch_ms: u64,
     fetch_ms: u64,
     /// OSC 9;4 progress the terminal shows for the current batch.
     progress: TermProgress,
@@ -418,6 +419,18 @@ pub async fn run(
     }
     presenter.painted();
 
+    // The watches are put in place on the watcher's own thread.
+    let (watcher, watch) = if opts.settings.watch == WatchMode::Auto {
+        let (watcher, messages) = FsWatcher::start(
+            opts.cwd.clone(),
+            opts.refresh_seed.watched.clone(),
+            opts.config.max_depth,
+        );
+        (Some(watcher), Some(messages))
+    } else {
+        (None, None)
+    };
+
     let mut ctx = LoopCtx {
         terminal,
         state,
@@ -426,10 +439,9 @@ pub async fn run(
         join: JoinSet::new(),
         presenter,
         input,
-        last_watch: Instant::now(),
+        watch,
         last_fetch: Instant::now(),
         last_pr_poll: Instant::now(),
-        watch_ms: opts.settings.watch_ms,
         fetch_ms: opts.settings.fetch_ms,
         progress,
         pointer,
@@ -439,9 +451,16 @@ pub async fn run(
         EnvTokens::from_env(|name| std::env::var(name).ok()),
         Some(opts.settings.ui_store.clone()),
     ));
+    ctx.interp.start_live_refresh(
+        ctx.state,
+        opts.settings.watch,
+        &opts.refresh_seed,
+        watcher,
+        Instant::now(),
+    );
     ctx.interp
         .schedule(ctx.state, ctx.opts, Effect::LoadRightPane, &Action::None);
-    // Watch ticks look up only new or changed branches; the first snapshot
+    // The live refresh looks up only new or changed branches; the first snapshot
     // is all new. This is the first PR poll cycle: the next one runs one
     // poll period later.
     let lookups = Effect::LookupPullRequests {
@@ -495,11 +514,7 @@ async fn drive(ctx: &mut LoopCtx<'_>) -> Result<(), u8> {
     while !ctx.quit {
         spawn_joinset(ctx);
         let now = Instant::now();
-        let watch_remain = if overlay_blocks_background_ticks(ctx.state.input_mode()) {
-            u64::MAX
-        } else {
-            watch_remain_ms(ctx.last_watch, now, ctx.watch_ms)
-        };
+        let refresh_remain = ctx.interp.live_refresh_remain_ms(ctx.state, now);
         let fetch_remain =
             if ctx.fetch_ms == 0 || overlay_blocks_background_ticks(ctx.state.input_mode()) {
                 u64::MAX
@@ -544,19 +559,14 @@ async fn drive(ctx: &mut LoopCtx<'_>) -> Result<(), u8> {
                     ctx.presenter.mark();
                 }
             }
-            _ = sleep_ms(watch_remain) => {
-                ctx.last_watch = Instant::now();
-                if !overlay_blocks_background_ticks(ctx.state.input_mode()) {
-                    // A background fetch another instance ran starts or
-                    // ends the scheduled-fetch outage here.
-                    if ctx.state.apply_background_fetch_record(ctx.last_watch) {
-                        ctx.presenter.mark();
-                    }
-                    let effect = ctx.state.dispatch(Action::WatchTick);
-                    ctx.interp.schedule(ctx.state, ctx.opts, effect, &Action::WatchTick);
-                    if ctx.interp.take_dirty() {
-                        ctx.presenter.mark();
-                    }
+            message = next_watch_message(&mut ctx.watch) => {
+                // Also under an overlay: the plan keeps it.
+                ctx.interp.note_watch_message(&message, Instant::now());
+            }
+            _ = sleep_ms(refresh_remain) => {
+                ctx.interp.live_refresh_tick(ctx.state, ctx.opts, Instant::now());
+                if ctx.interp.take_dirty() {
+                    ctx.presenter.mark();
                 }
             }
             _ = sleep_ms(fetch_remain) => {
@@ -641,6 +651,23 @@ async fn drive(ctx: &mut LoopCtx<'_>) -> Result<(), u8> {
         }
     }
     Ok(())
+}
+
+/// The next message of the file watcher. Waits for ever with no watcher or
+/// after its last message. Safe to use in `select!`, as
+/// [`WatchMessages::recv`] is.
+async fn next_watch_message(watch: &mut Option<WatchMessages>) -> WatchMessage {
+    let Some(messages) = watch else {
+        return std::future::pending().await;
+    };
+    match messages.recv().await {
+        Some(message) => message,
+        // Its thread ended, also by a panic: that thread sends no reason.
+        None => {
+            *watch = None;
+            WatchMessage::Failed("the file watcher stopped".into())
+        }
+    }
 }
 
 /// Finish the viewed and comment saves at quit, within `grace`.
@@ -1216,6 +1243,27 @@ mod tests {
         assert_eq!(rx.try_recv().ok(), Some(1), "held event sent after resume");
     }
 
+    /// A watcher thread that panics sends no reason, its channel just ends.
+    #[test]
+    fn a_file_watcher_that_ends_without_a_word_has_failed() {
+        let root = crate::testutil::unique_dir("ws-watcher-ends");
+        std::fs::create_dir_all(&root).unwrap();
+        let (watcher, messages) = FsWatcher::start(root.clone(), Vec::new(), 2);
+        drop(watcher);
+        let mut watch = Some(messages);
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(async {
+                while !matches!(
+                    next_watch_message(&mut watch).await,
+                    WatchMessage::Failed(_)
+                ) {}
+            });
+        assert!(watch.is_none(), "the loop stops reading the dead channel");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     fn mouse(kind: MouseEventKind) -> Event {
         Event::Mouse(MouseEvent {
             kind,
@@ -1469,6 +1517,7 @@ mod tests {
             let opts = TuiOpts {
                 cwd,
                 snapshot,
+                refresh_seed: Default::default(),
                 config: WorkspaceStatusConfig::with_defaults(),
                 settings: crate::settings::Settings::resolve(&Default::default(), |_| None),
                 start_fetch: false,
