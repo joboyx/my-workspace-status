@@ -27,7 +27,7 @@ use crate::tui::theme::{theme_id_from, ThemeId};
 use crate::tui::ui_state_store::{load_ui_state, ui_store_path_from_env};
 use crate::tui::undercurl::undercurl_enabled;
 use crate::tui::viewed::viewed_store_path_from_env;
-use crate::tui::watch::watch_interval_ms;
+use crate::tui::watch::{watch_mode, WatchMode};
 use crate::update_check::{
     update_check_enabled, update_check_store_path_from_env, UPDATE_CHECK_ENV,
 };
@@ -43,8 +43,9 @@ pub struct Settings {
     pub(crate) theme_mode: ThemeMode,
     /// ASCII glyphs instead of Nerd Font glyphs (`WS_STATUS_GLYPHS` / `glyphs`).
     pub(crate) ascii: bool,
-    /// Live-refresh poll period in ms, `0` off (`WS_STATUS_WATCH_MS` / `watchMs`).
-    pub(crate) watch_ms: u64,
+    /// Live refresh (`WS_STATUS_WATCH_MS` / `watchMs`), default on file
+    /// changes ([`crate::tui::watch::watch_mode`]).
+    pub(crate) watch: WatchMode,
     /// Background fetch period in ms, `0` off (`WS_STATUS_FETCH_MS` / `fetchMs`).
     pub(crate) fetch_ms: u64,
     /// In-flight cap for per-repo git work
@@ -126,7 +127,7 @@ impl Settings {
             ),
             theme_mode: theme_mode(get(THEME_MODE_ENV).as_deref(), keys.theme_mode),
             ascii,
-            watch_ms: watch_interval_ms(get("WS_STATUS_WATCH_MS").as_deref(), keys.watch_ms),
+            watch: watch_mode(get("WS_STATUS_WATCH_MS").as_deref(), keys.watch_ms),
             fetch_ms: fetch_interval_ms(get("WS_STATUS_FETCH_MS").as_deref(), keys.fetch_ms),
             fetch_concurrency: fetch_concurrency(
                 get("WS_STATUS_FETCH_CONCURRENCY").as_deref(),
@@ -235,7 +236,6 @@ mod tests {
     use crate::tui::fetch::DEFAULT_FETCH_MS;
     use crate::tui::theme::DEFAULT_THEME_ID;
     use crate::tui::ui_state_store::{save_activity_sparkline, save_theme};
-    use crate::tui::watch::DEFAULT_WATCH_MS;
     use std::fs;
     use std::path::Path;
 
@@ -278,7 +278,7 @@ mod tests {
         assert_eq!(got.theme, DEFAULT_THEME_ID);
         assert_eq!(got.theme_mode, ThemeMode::Auto);
         assert!(!got.ascii);
-        assert_eq!(got.watch_ms, DEFAULT_WATCH_MS);
+        assert_eq!(got.watch, WatchMode::Auto, "refresh on file changes");
         assert_eq!(got.fetch_ms, DEFAULT_FETCH_MS);
         assert_eq!(got.fetch_concurrency, FETCH_CONCURRENCY);
         assert!(got.update_check);
@@ -322,7 +322,7 @@ mod tests {
                 theme: ThemeId::Dracula,
                 theme_mode: ThemeMode::Light,
                 ascii: true,
-                watch_ms: 4000,
+                watch: WatchMode::Every(4000),
                 fetch_ms: 0,
                 fetch_concurrency: 3,
                 update_check: false,
@@ -374,7 +374,7 @@ mod tests {
                 theme: ThemeId::Monokai,
                 theme_mode: ThemeMode::Dark,
                 ascii: false,
-                watch_ms: 0,
+                watch: WatchMode::Off,
                 fetch_ms: 600_000,
                 fetch_concurrency: 7,
                 update_check: true,

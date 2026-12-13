@@ -13717,6 +13717,7 @@ fn activity_opts(state: &AppState) -> super::super::app::TuiOpts {
     super::super::app::TuiOpts {
         cwd: state.cwd.clone(),
         snapshot: state.snapshot.clone(),
+        refresh_seed: Default::default(),
         config: crate::config::WorkspaceStatusConfig::with_defaults(),
         settings: crate::settings::Settings::resolve(&Default::default(), |_| None),
         start_fetch: false,

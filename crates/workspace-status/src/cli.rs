@@ -322,17 +322,17 @@ fn run(cli: Cli, cwd: PathBuf, args: &[OsString]) -> Result<(), u8> {
                 return if code == 0 { Ok(()) } else { Err(code) };
             }
         }
-        let snapshot = crate::tui::collect_full_snapshot(
+        let launch = crate::tui::collect_full_snapshot(
             &cwd,
             &loaded,
             &filter_repos,
             cli.all,
-            false,
             settings.fetch_concurrency,
         );
         return crate::tui::run_tui(crate::tui::TuiOpts {
             cwd,
-            snapshot,
+            snapshot: launch.snapshot,
+            refresh_seed: launch.refresh_seed,
             config: loaded,
             settings,
             start_fetch: cli.fetch,

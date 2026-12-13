@@ -73,7 +73,7 @@ For the fake forge, mouse and forge calls, use the driver with the run dir that 
 - **Wait, never sleep.** Panes load off the event thread, so a screen read right after a key can be one frame old. `wait` on the text the step should produce.
 - **`wait --cursor` is plain text** on the focus-bar line (`▌`). The tree and the right pane share screen lines, so pick text that only the target row has (`'& feature/auth-refresh'`, not `'app'`).
 - **Overlays hide the footer.** Search, help (`?`) and the command palette hide `? help`. `wait-ready` waits for the tab strip ` Workspace` on row 1, which stays above every overlay.
-- **Timers are off.** `WS_STATUS_WATCH_MS=0`, `WS_STATUS_FETCH_MS=0` and `WS_STATUS_PR_POLL_MS=0`: the screen never changes on its own. Press `r` to refresh, or turn a timer on with `--env`.
+- **Timers are off.** `WS_STATUS_WATCH_MS=0`, `WS_STATUS_FETCH_MS=0` and `WS_STATUS_PR_POLL_MS=0`: the screen never changes on its own. Press `r` to refresh, or turn a timer on with `--env`. `--env WS_STATUS_WATCH_MS=` (empty) gives the shipped automatic live refresh ([features/live-refresh.md](features/live-refresh.md)).
 - **Rebuild after a code change.** A run keeps the binary it started with. `wsctl stop`, then `wsctl start` (it rebuilds); `doctor` fails on a stale build or a run older than the build.
 - **A failed `wait` leaves the TUI running.** The failure JSON holds the saved screen (`screen`, `screen_file`). Stop the run before the next one.
 

@@ -46,7 +46,7 @@ This is the glance I wanted instead. Left pane is the workspace tree (repos, wor
 - **Every repo in one tree.** `ws` finds the git repos under the current folder (3 levels deep by default) and shows each repo, its linked worktrees and its dirty files in one tree.
 - **Tree, diff and graph.** The right pane follows the tree cursor: the diff of the focused file, or the commit graph of the focused repo with merges and stashes. Enter a commit to list its files. When the diff pane is 100 columns or wider, the diff shows side by side (`<` / `>` resize the panes).
 - **Git actions without leaving the tree.** Stage, unstage, revert, stash, fetch, pull, push, check out or create a branch, merge a commit, and remove a linked worktree. Writes that lose work ask `y` / `n` first.
-- **Stays live.** The TUI polls local git every 3 seconds and runs `git fetch` in the background every 5 minutes. Changed rows flash.
+- **Stays live.** The TUI watches your files and checks a repo when it changes. It also runs `git fetch` in the background every 5 minutes. Changed rows flash.
 - **Pull request status.** A branch with an open or merged GitHub pull request or GitLab merge request shows its state (CI failed, CI running, draft, in review, ready to merge, merged). The PRs tab lists them all. Lookups use your own `gh` and `glab` logins.
 - **Compare, browse and search.** Compare tabs diff a checkout against a branch or a commit. Quick Open (`Ctrl-p`) finds a file, `Ctrl-f` searches file text, and `:` opens the command palette.
 - **Review marks.** Space marks a file as reviewed, so you can work through a large change set file by file.

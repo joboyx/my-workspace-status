@@ -4,11 +4,12 @@
 //! live in [`super::effect`]. This module keeps `run_tui` terminal setup and
 //! pane/compute helpers.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::io::{self, stdout, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crossterm::cursor::Show;
@@ -25,7 +26,7 @@ use ratatui::{Terminal, TerminalOptions, Viewport};
 use ratatui_crossterm::CrosstermBackend;
 
 use crate::config::{ThemeMode, WorkspaceStatusConfig};
-use crate::discovery::{collect_snapshots, process_repo, RepoCheckoutMeta};
+use crate::discovery::{collect_live_snapshots, process_repo, RefsCheck, RepoCheckoutMeta};
 use crate::git::{
     ahead_behind, checkout_branch, classify_upstream_rewrite, diff_commit_file_ctx,
     diff_compare_file_ctx, diff_stash_file_ctx, diff_worktree_vs_commit_file_ctx,
@@ -48,6 +49,7 @@ use super::branches::{
 use super::diff::{load_file_diff, DiffContent};
 use super::drill::{CommitFile, CommitFileSource, DrillView};
 use super::effect::{in_worker_job, note_worker_panic_at};
+use super::fs_watch::WatchedCheckout;
 use super::graph_load::{
     load_graph_model, load_graph_model_window, refresh_graph_limit, GraphIdentity,
 };
@@ -71,10 +73,27 @@ use super::watch::{checkout_watch_identities, watch_needs_pane_reload};
 pub struct TuiOpts {
     pub cwd: std::path::PathBuf,
     pub snapshot: WorkspaceSnapshot,
+    /// What the live refresh takes over from the launch collect.
+    pub refresh_seed: RefreshSeed,
     pub config: WorkspaceStatusConfig,
     /// Env-backed settings resolved once at startup.
     pub settings: Settings,
     pub start_fetch: bool,
+}
+
+/// What [`collect_full_snapshot`] found.
+pub struct LaunchCollect {
+    pub snapshot: WorkspaceSnapshot,
+    pub refresh_seed: RefreshSeed,
+}
+
+/// Findings of the launch collect for the live refresh.
+#[derive(Clone, Default)]
+pub struct RefreshSeed {
+    /// Lets the first check of a checkout run one `git status` only.
+    pub(crate) refs_checks: HashMap<String, Arc<RefsCheck>>,
+    /// The checkouts for the file watcher.
+    pub(crate) watched: Vec<WatchedCheckout>,
 }
 
 /// Open the alternate screen and run until quit.
@@ -1246,7 +1265,7 @@ pub(crate) fn compute_reload_repo(
     )
 }
 
-/// Apply a watch poll. Returns true when the right pane must reload
+/// Apply a live refresh. Returns true when the right pane must reload
 /// (`HEAD` / sync note / dirty set / file signatures moved).
 #[cfg(test)]
 pub(crate) fn apply_watch_snapshot_for_tick(
@@ -1281,17 +1300,33 @@ pub fn collect_full_snapshot(
     config: &WorkspaceStatusConfig,
     filter_repos: &[String],
     show_hidden: bool,
-    do_fetch: bool,
     fetch_concurrency: usize,
-) -> WorkspaceSnapshot {
+) -> LaunchCollect {
     let discover = discover_config(config);
-    let only: Option<BTreeSet<String>> = if filter_repos.is_empty() {
-        None
-    } else {
-        Some(filter_repos.iter().cloned().collect())
-    };
-    let snapshots = collect_snapshots(cwd, do_fetch, &discover, only.as_ref(), fetch_concurrency);
-    build_workspace_snapshot(&snapshots, &config.hidden_paths, show_hidden, filter_repos)
+    let only = filter_repo_set(filter_repos);
+    let mut refresh_seed = RefreshSeed::default();
+    let mut snapshots = Vec::new();
+    for (snap, refs_check) in
+        collect_live_snapshots(cwd, &discover, only.as_ref(), fetch_concurrency)
+    {
+        let path = snap.repo.clone();
+        refresh_seed
+            .watched
+            .extend(WatchedCheckout::read(cwd, &path));
+        refresh_seed
+            .refs_checks
+            .extend(refs_check.map(|check| (path, check)));
+        snapshots.push(snap);
+    }
+    LaunchCollect {
+        snapshot: build_workspace_snapshot(
+            &snapshots,
+            &config.hidden_paths,
+            show_hidden,
+            filter_repos,
+        ),
+        refresh_seed,
+    }
 }
 
 /// Discovery config that still finds hidden repos so `.` can show them.

@@ -506,7 +506,8 @@ fn tree_picker_dirty_refuses_tracked_only() {
     fs::write(repo_dir.join("untracked.txt"), "u\n").unwrap();
 
     let config = WorkspaceStatusConfig::with_defaults();
-    let snapshot = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let snapshot =
+        collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let mut app = AppState::new(workspace.clone(), snapshot, true);
     app.open_branch_picker("app".into(), list_local_branches(&repo_dir));
     app.dispatch(Action::BranchChar('f'));
@@ -602,7 +603,8 @@ fn origin_selection_confirms_then_ff_only_local_does_not() {
     assert_ne!(local, remote_sha);
 
     let config = WorkspaceStatusConfig::with_defaults();
-    let snapshot = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let snapshot =
+        collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let mut app = AppState::new(workspace.clone(), snapshot, true);
 
     assert!(run_checkout_branch(
@@ -763,7 +765,8 @@ fn graph_merge_dirty_refuses_then_ff_and_conflict_stay_uncommitted() {
     fs::write(repo_dir.join("untracked.txt"), "u\n").unwrap();
 
     let config = WorkspaceStatusConfig::with_defaults();
-    let snapshot = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let snapshot =
+        collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let mut app = AppState::new(workspace.clone(), snapshot, true);
     assert!(!run_merge_into_head(
         &mut app,
@@ -826,7 +829,8 @@ fn compute_right_pane_load_fills_graph_for_a_repo_row() {
     init_repo(&repo_dir);
     fs::write(repo_dir.join("README.md"), "# dirty\n").unwrap();
     let config = WorkspaceStatusConfig::with_defaults();
-    let snapshot = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let snapshot =
+        collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let mut app = AppState::new(workspace.clone(), snapshot, true);
     let idx = app
         .rows
@@ -858,7 +862,8 @@ fn compute_right_pane_load_follows_graph_row_at_files_depth() {
     git(&repo_dir, &["commit", "-q", "-m", "second"]);
     git(&repo_dir, &["checkout", "-q", "-b", "feature/follow"]);
     let config = WorkspaceStatusConfig::with_defaults();
-    let snapshot = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let snapshot =
+        collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let mut app = AppState::new(workspace.clone(), snapshot, true);
     let idx = app
         .rows
@@ -907,7 +912,8 @@ fn right_pane_request_loads_the_focused_file_with_dash_w_when_whitespace_is_igno
     init_repo(&repo_dir);
     fs::write(repo_dir.join("README.md"), "  # seed  \n").unwrap();
     let config = WorkspaceStatusConfig::with_defaults();
-    let snapshot = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let snapshot =
+        collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let mut app = AppState::new(workspace.clone(), snapshot, true);
     app.cursor = app
         .rows
@@ -988,7 +994,8 @@ fn event_thread_keeps_polling_while_right_pane_git_runs() {
     init_repo(&repo_dir);
     fs::write(repo_dir.join("README.md"), "# dirty\n").unwrap();
     let config = WorkspaceStatusConfig::with_defaults();
-    let snapshot = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let snapshot =
+        collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let mut app = AppState::new(workspace.clone(), snapshot, true);
     let idx = app
         .rows
@@ -1080,7 +1087,8 @@ fn busy_wait_applies_nav_before_write_finishes() {
     init_repo(&repo_dir);
     fs::write(repo_dir.join("README.md"), "# dirty\n").unwrap();
     let config = WorkspaceStatusConfig::with_defaults();
-    let snapshot = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let snapshot =
+        collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let mut app = AppState::new(workspace.clone(), snapshot, true);
     assert!(
         app.rows.len() >= 2,
@@ -1122,7 +1130,8 @@ fn unchanged_watch_signatures_let_the_loop_skip_pane_git() {
     let repo_dir = workspace.join("app");
     init_repo(&repo_dir);
     let config = WorkspaceStatusConfig::with_defaults();
-    let snapshot = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let snapshot =
+        collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let mut app = AppState::new(workspace.clone(), snapshot.clone(), true);
     let before = app.signatures.clone();
     assert!(
@@ -1147,7 +1156,8 @@ fn watch_tick_reloads_when_head_moves_without_tree_chrome_flip() {
     git(&alpha, &["checkout", "-q", "-b", "feature/watch"]);
     git(&beta, &["checkout", "-q", "-b", "feature/other"]);
     let config = WorkspaceStatusConfig::with_defaults();
-    let snapshot = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let snapshot =
+        collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let mut app = AppState::new(workspace.clone(), snapshot, true);
     load_right_headless(&mut app);
     let before_head = app
@@ -1165,7 +1175,7 @@ fn watch_tick_reloads_when_head_moves_without_tree_chrome_flip() {
     let new_head = exec_git(&["rev-parse", "HEAD"], &alpha);
     assert_ne!(before_head, new_head);
 
-    let next = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let next = collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let alpha_row = next
         .repos
         .iter()
@@ -1194,7 +1204,7 @@ fn watch_tick_reloads_when_head_moves_without_tree_chrome_flip() {
     );
 
     fs::write(beta.join("dirty.txt"), "flash me\n").unwrap();
-    let dirty = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let dirty = collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let changed = app.apply_watch_snapshot(dirty);
     assert!(
         changed.iter().any(|id| id.contains("dirty.txt")),
@@ -1229,7 +1239,8 @@ fn watch_tick_reloads_when_ahead_count_moves() {
         git(&tracker, &["commit", "-q", "-m", &format!("ahead {i}")]);
     }
     let config = WorkspaceStatusConfig::with_defaults();
-    let snapshot = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let snapshot =
+        collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let tracker_row = snapshot
         .repos
         .iter()
@@ -1245,7 +1256,7 @@ fn watch_tick_reloads_when_ahead_count_moves() {
     fs::write(tracker.join("count.txt"), "3\n").unwrap();
     git(&tracker, &["add", "count.txt"]);
     git(&tracker, &["commit", "-q", "-m", "ahead 3"]);
-    let next = collect_full_snapshot(&workspace, &config, &[], false, false, FETCH_CONCURRENCY);
+    let next = collect_full_snapshot(&workspace, &config, &[], false, FETCH_CONCURRENCY).snapshot;
     let after = next
         .repos
         .iter()

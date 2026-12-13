@@ -72,9 +72,22 @@ nucleo-matcher = "0.3.1"
 grep-matcher = "0.1.9"
 grep-regex = "0.1.14"
 grep-searcher = "0.1.17"
+# File watcher (`tui/fs_watch`). Held at 8.2.2: notify 9.0 declares rustc 1.91,
+# above the floor of 1.88. Cargo.lock holds its notify-types at 2.2.0, because
+# 2.3+ also declares rustc 1.91. Linux uses only its event types and its
+# `Watcher` trait.
+notify = "8.2.2"
+# The gitignore matcher of the file watcher; the walker is not used. 0.4.35
+# declares rustc 1.88.
+ignore = "0.4.35"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# The Linux file watcher (`tui/fs_watch/linux.rs`): `notify` cannot leave out
+# open events. The same release and features that `notify` uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+inotify = { version = "0.11.5", default-features = false }
 
 [dev-dependencies]
 portable-pty = "0.9"

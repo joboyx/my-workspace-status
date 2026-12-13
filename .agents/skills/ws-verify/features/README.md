@@ -18,7 +18,8 @@ One file per feature. Each file lists recipes with steps, the screen text to exp
 | 12 | [popovers](popovers.md) | The PR popover and the commit popovers by mouse hover and click | `scripts/verify-tui.sh` (fake forge, mouse) |
 | 13 | [prs-tab](prs-tab.md) | The PRs tab (`gp`): groups, detail, folds, actions, narrow layout, outage, empty state, stacked PR chains | `scripts/verify-tui.sh` (fake forge) |
 | 14 | [update](update.md) | The three update entry paths (`ws --update`, the startup prompt `y`, `ws-dev --update`): a new install starts the new version with the same args minus `--update`; no install prints and exits, or opens the current TUI after the prompt | `scripts/verify-tui.sh update` (fake updater) |
-| 15 | [multi-surface-journeys](multi-surface-journeys.md) | One user path across tree → diff → graph (`Tab`) → commit files → back | `wsctl` |
+| 15 | [live-refresh](live-refresh.md) | The automatic live refresh with no key pressed: an outside edit shows, an outside commit shows, a write that git ignores starts no git process | `wsctl` (git wrapper) |
+| 16 | [multi-surface-journeys](multi-surface-journeys.md) | One user path across tree → diff → graph (`Tab`) → commit files → back | `wsctl` |
 
 Files 10 to 14 use the driver directly: 10 to 13 need `scenario`, `calls` and `mouse`, which `wsctl` leaves to the driver, and 14 needs `update`, the only command that runs an updater (a fake one). The shared prelude of 10 to 13 is **Setup** in [pr-status.md](pr-status.md); 14 needs none. File 8 is a `wsctl` file that calls the driver only for `mouse` (the run dir comes from `start`).
 

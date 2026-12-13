@@ -127,6 +127,23 @@ pub fn is_main_worktree_checkout(dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// False when the main checkout at `dir` has no linked worktree for sure, so
+/// `git worktree list` would name only `dir` itself.
+///
+/// Git keeps one directory per linked worktree in `.git/worktrees`. With a
+/// symlinked `.git`, git names the main checkout by the link target, not by
+/// `dir`, so the answer is true there.
+pub fn may_have_linked_worktrees(dir: &Path) -> bool {
+    let git_dir = dir.join(".git");
+    if git_dir.is_symlink() {
+        return true;
+    }
+    match fs::read_dir(git_dir.join("worktrees")) {
+        Ok(mut entries) => entries.next().is_some(),
+        Err(err) => err.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 /// Linked extra: `.git` is a file (`gitdir: …`), not the main checkout.
 pub fn is_linked_worktree_checkout(dir: &Path) -> bool {
     fs::metadata(dir.join(".git"))

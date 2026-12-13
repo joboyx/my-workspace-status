@@ -2,7 +2,7 @@
 //!
 //! Three background jobs can fail with no key press behind them: the PR
 //! lookups and polls (`gh` / `glab`, one source per forge host), the
-//! scheduled background git fetch, and the live-refresh watch poll.
+//! scheduled background git fetch, and the live refresh.
 //! [`Outages`] holds the sources that fail now. `AppState::note_outage`
 //! starts an outage (one sticky outage toast,
 //! [`super::toast::Toast::outage`]) or updates its reason,
@@ -40,7 +40,7 @@ pub enum OutageKind {
     PrLookup,
     /// The scheduled background git fetch (`fetchMs`).
     ScheduledFetch,
-    /// The live-refresh watch poll (`watchMs`).
+    /// The live refresh (`watchMs`).
     LiveRefresh,
 }
 
@@ -69,7 +69,7 @@ pub enum OutageSource {
     },
     /// The scheduled background git fetch.
     ScheduledFetch,
-    /// The live-refresh watch poll.
+    /// The live refresh.
     LiveRefresh,
 }
 

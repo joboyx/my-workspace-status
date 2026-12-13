@@ -9,7 +9,7 @@
 //! Ctrl-C, and presentation. Every git/process effect runs on
 //! `spawn_blocking`. Fetch / pull / push of independent checkouts share the
 //! same cap (resolved `fetchConcurrency`, default 10). Watch collect streams
-//! `discover_checkouts` then per-repo `process_repo` and applies each
+//! `discover_checkouts` then per-repo `process_repo_live` and applies each
 //! [`crate::snapshot::RepoSnapshot`] as it arrives. Applying a result must
 //! not call `git log` / `git diff` on the loop thread.
 //!

@@ -1365,7 +1365,7 @@ impl AppState {
     /// stays on the line the editor opened. An exit without a save moves no
     /// stamp and reloads nothing. The check sees a save through the disk
     /// token (`size:mtimeMs`), so a save that keeps both the size and the
-    /// millisecond mtime of the last load is missed, as on the watch poll;
+    /// millisecond mtime of the last load is missed, as on a live refresh;
     /// `r` reloads by hand. The status load after the edit still catches a
     /// clean / changed flip.
     ///
@@ -1791,7 +1791,7 @@ impl AppState {
     /// generation (closed, replaced, or reloaded since), or the body kind
     /// does not match the view (a diff for a file body). A failed read
     /// while the view still paints a body (a silent live reload) keeps that
-    /// body; if the file is gone, the next poll reports it deleted. A file
+    /// body; if the file is gone, the next check reports it deleted. A file
     /// view keeps its cursor and scroll line numbers, clamped to the new
     /// line count. A pending line target lands
     /// ([`Self::explorer_apply_pending_line`]).
@@ -1982,14 +1982,15 @@ impl AppState {
     /// tab of `checkout` when its stamp ([`Self::explorer_stamp`]) moved
     /// since the last load.
     ///
-    /// Runs after each checkout status load (the watch poll), when an
+    /// Runs after each checkout status load (the live refresh), when an
     /// Explorer tab becomes active, and when an open inner tab shows again.
     /// Background tabs are not checked. The same kind of view keeps its
     /// painted content until the new load lands, with no status; a file
     /// that turned changed (or clean) swaps to a loading view of the other
     /// kind. A deleted file keeps the last content and warns
     /// [`FILE_DELETED`]. While an overlay holds input nothing is checked or
-    /// recorded, so the next poll catches the change. One `stat`; no git.
+    /// recorded, and the live refresh checks the checkout again after the
+    /// overlay closes. One `stat`; no git.
     pub(crate) fn explorer_live_reload(&mut self, checkout: &str) -> Option<Effect> {
         if overlay_blocks_background_ticks(self.input_mode()) {
             return None;

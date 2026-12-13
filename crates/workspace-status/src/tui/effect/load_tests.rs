@@ -96,9 +96,9 @@ fn load_watch_tick_over_60_checkouts_rebuilds_rows_at_most_twice() {
         &WorkspaceStatusConfig::with_defaults(),
         &[],
         false,
-        false,
         settings.fetch_concurrency,
-    );
+    )
+    .snapshot;
     assert_eq!(snapshot.repos.len(), CHECKOUTS);
     assert!(snapshot.repos.iter().all(|row| row.changes.is_empty()));
     let mut state = AppState::new(root.clone(), snapshot, true);

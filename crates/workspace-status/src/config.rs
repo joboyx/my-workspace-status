@@ -86,7 +86,8 @@ pub struct RuntimeKeys {
     pub theme_mode: Option<ThemeMode>,
     /// `glyphs` (`WS_STATUS_GLYPHS`): `"nerd"` or `"ascii"`.
     pub glyphs: Option<GlyphSet>,
-    /// `watchMs` (`WS_STATUS_WATCH_MS`): live-refresh poll period, `0` turns it off.
+    /// `watchMs` (`WS_STATUS_WATCH_MS`): a plain live-refresh timer in place
+    /// of the file watcher, `0` turns the live refresh off.
     pub watch_ms: Option<u64>,
     /// `fetchMs` (`WS_STATUS_FETCH_MS`): background fetch period, `0` turns it off.
     pub fetch_ms: Option<u64>,

@@ -27,6 +27,7 @@ pub(crate) mod explorer;
 pub(crate) mod fetch;
 pub(crate) mod fetch_claim;
 mod file_facts;
+mod fs_watch;
 mod gates;
 mod graph_focus;
 mod graph_load;
@@ -47,6 +48,7 @@ pub(crate) mod pr_poll;
 mod pr_status;
 mod pull_request;
 mod quick_open;
+mod refresh_plan;
 mod remote_view;
 mod render;
 mod scheduler;
@@ -77,7 +79,7 @@ pub(crate) mod watch;
 mod word_diff;
 
 pub(crate) use app::discover_config;
-pub use app::{collect_full_snapshot, run_tui, TuiOpts};
+pub use app::{collect_full_snapshot, run_tui, LaunchCollect, RefreshSeed, TuiOpts};
 pub use keys::InputMode;
 
 /// Mouse capture when the TUI starts: on, until `m` turns it off. The

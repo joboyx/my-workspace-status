@@ -21,6 +21,7 @@
 //! [`stop_running_git`] on TUI quit, and the handler from
 //! `stop_git_on_exit_signals` on `SIGINT` / `SIGTERM` / `SIGHUP`.
 
+use std::cell::Cell;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -160,10 +161,10 @@ pub fn resolve_git_binary(env_value: Option<&str>, config: Option<&Path>) -> Pat
 /// wall-clock deadlines apply to it.
 ///
 /// `GIT_OPTIONAL_LOCKS=0` stops git from taking `.git/index.lock` for
-/// background refreshes (git-status(1), "BACKGROUND REFRESH"). `ws` polls
-/// every repo every few seconds; without this, a poll can collide with a
-/// concurrent `ws` instance or a manual `git add`/`commit`/`checkout` and
-/// fail with `Unable to create '.git/index.lock': File exists`. The flag
+/// background refreshes (git-status(1), "BACKGROUND REFRESH"). `ws` checks a
+/// repo right after another program changed it; without this, that check can
+/// collide with the program's next git command, or with a concurrent `ws`,
+/// and fail with `Unable to create '.git/index.lock': File exists`. The flag
 /// only skips *optional* locks — write commands still take the locks they
 /// need, so it is safe on every spawn, read or write.
 ///
@@ -796,6 +797,8 @@ fn run_bounded(
         let _spawning = SPAWN_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
         cmd.spawn()?
     };
+    #[cfg(test)]
+    RUNS_STARTED.with(|runs| runs.set(runs.get() + 1));
     let pgid = child.id();
     let tracked = TrackedGroup::register(pgid);
     // A stop that ran between the check above and the registration did not
@@ -884,8 +887,43 @@ fn read_all(pipe: &mut impl Read) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+thread_local! {
+    /// Git runs of this thread that gave no exit code: not started, timed
+    /// out, or killed by a signal. See [`with_every_run_answered`].
+    static RUNS_WITHOUT_ANSWER: Cell<u64> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Git processes this thread started. See [`runs_started`].
+    static RUNS_STARTED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Git processes the calling thread started so far. Per thread, so tests
+/// that run at the same time do not count each other's git.
+#[cfg(test)]
+pub(crate) fn runs_started() -> usize {
+    RUNS_STARTED.with(Cell::get)
+}
+
+/// Run `job` on this thread, and say whether every git run in it gave an
+/// exit code.
+///
+/// Most wrappers give the same empty answer for "git says there is none" and
+/// "git did not answer" (a start failure, a timeout). A caller that keeps
+/// the answer for later must not keep the second kind.
+pub(crate) fn with_every_run_answered<T>(job: impl FnOnce() -> T) -> (T, bool) {
+    let before = RUNS_WITHOUT_ANSWER.with(Cell::get);
+    let value = job();
+    (value, RUNS_WITHOUT_ANSWER.with(Cell::get) == before)
+}
+
 fn run(args: &[&str], cwd: &Path) -> io::Result<Output> {
-    git_output(git_command(git_binary(), args, cwd), None)
+    let out = git_output(git_command(git_binary(), args, cwd), None);
+    if !matches!(&out, Ok(out) if out.status.code().is_some()) {
+        RUNS_WITHOUT_ANSWER.with(|runs| runs.set(runs.get() + 1));
+    }
+    out
 }
 
 /// Like [`run`], but the run starts even while `ws` exits. Only for git

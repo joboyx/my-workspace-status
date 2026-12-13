@@ -11,7 +11,7 @@ use crate::support::{
     tree_line_containing, GIT_WAIT, WAIT,
 };
 
-/// Live poll. `watch_interval_ms` clamps any positive value to 500ms.
+/// Plain refresh timer, at its shortest period.
 const WATCH_MS: &str = "500";
 
 /// CSI-u `g` then `key`, each a press + release, in one write.

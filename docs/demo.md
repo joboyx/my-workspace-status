@@ -196,5 +196,5 @@ Mid still: `/auth 1/2` after the wrap.
 - Completing a confirm with `y` (clips 06 and 11 show the overlay and cancel with `n`)
 - Creating a branch (Enter on the `+ create branch` row, or graph `c`) — clip 10 shows the row and closes with Esc
 - Palette `Theme:` rows — stay on the theme the run starts with (Slate for the README set)
-- Watch poll (already disabled)
+- Live refresh (already disabled)
 - `V` line-range stage — the PTY e2e proves it on a separate two-hunk fixture, not on this seed
