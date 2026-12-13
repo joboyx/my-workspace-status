@@ -25,11 +25,13 @@ pub enum CollectionKind {
 pub enum SpawnKind {
     /// Walk + `git worktree list` only.
     Discover { gen: u64, kind: CollectionKind },
-    /// One [`crate::discovery::process_repo`].
+    /// One [`crate::discovery::process_repo_live`].
     ProcessRepo {
         gen: u64,
         path: String,
         focused: bool,
+        /// Read every field from git again: a reload, not a watch poll.
+        fresh: bool,
     },
     /// Right-pane `git log` / diff.
     LoadPane { req_id: u64 },
@@ -294,6 +296,7 @@ impl Scheduler {
             gen,
             path,
             focused: true,
+            fresh: true,
         });
     }
 
@@ -312,6 +315,7 @@ impl Scheduler {
         }
         col.discovered = true;
         let focused = col.focused.clone();
+        let fresh = col.kind == CollectionKind::Reload;
         if let Some(focus) = focused.as_ref() {
             if let Some(idx) = paths.iter().position(|p| p == focus) {
                 let hit = paths.remove(idx);
@@ -337,6 +341,7 @@ impl Scheduler {
                 gen,
                 path,
                 focused: focused_job,
+                fresh,
             };
             if i == 0 && focused_job {
                 self.user_queue.push_front(kind);

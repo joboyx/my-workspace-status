@@ -32,6 +32,22 @@ fn resolve_git_binary_env_beats_config_then_default() {
 }
 
 #[test]
+fn a_git_that_did_not_start_is_not_an_answer_but_a_missing_ref_is() {
+    let dir = unique_dir("ws-git-answered");
+    init_repo(&dir);
+    let (sha, answered) = with_every_run_answered(|| rev_parse_quiet("no-such-ref", &dir));
+    assert_eq!((sha, answered), (None, true), "git said there is none");
+    let gone = dir.join("gone");
+    let (sha, answered) = with_every_run_answered(|| {
+        let sha = rev_parse_quiet("HEAD", &gone);
+        let _ = rev_parse_quiet("HEAD", &dir);
+        sha
+    });
+    assert_eq!((sha, answered), (None, false), "git could not start");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn git_binary_is_nonempty() {
     assert!(!git_binary().as_os_str().is_empty());
 }

@@ -320,6 +320,14 @@ pub fn init_repo(dir: &Path) {
     git(dir, &["commit", "-q", "-m", "seed"]);
 }
 
+/// Commit one file `name` in `dir`. Its content and the commit message are
+/// the name.
+pub fn commit(dir: &Path, name: &str) {
+    fs::write(dir.join(name), name).expect("write fixture file");
+    git(dir, &["add", name]);
+    git(dir, &["commit", "-q", "-m", name]);
+}
+
 /// A unique temp path for `prefix`. Not created.
 ///
 /// Process id plus a counter keeps parallel test threads apart; the

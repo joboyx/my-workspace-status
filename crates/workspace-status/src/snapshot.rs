@@ -66,7 +66,7 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoSnapshot {
     pub repo: String,
     pub branch: String,

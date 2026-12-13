@@ -22,7 +22,7 @@ use workspace_status_graph::LOADING_OLDER;
 
 use crate::actions::{switch_repo_to_default_branch, SwitchOutcome};
 use crate::config::user_config_path;
-use crate::discovery::{discover_checkouts, process_repo, RepoCheckoutMeta};
+use crate::discovery::{discover_checkouts, process_repo_live, RefsCheck, RepoCheckoutMeta};
 use crate::file_index::{
     build_file_index, read_text_file, score_files, FileHit, FileIndex, FileRead, IndexRoot,
     MAX_FILE_BYTES, MAX_INDEX_ENTRIES, MAX_RESULTS,
@@ -118,6 +118,8 @@ pub(crate) enum JobOutcome {
         /// Disk facts of the dirty files of `snap`, read on the worker.
         /// `None` with no `snap`.
         facts: Option<RepoFileFacts>,
+        /// What the next watch poll of this checkout may reuse.
+        refs_check: Option<Arc<RefsCheck>>,
     },
     /// One viewed or comment store save: the merged bucket or the error.
     StoreSaved {
@@ -1006,6 +1008,9 @@ fn branch_submit_write_checkouts(state: &AppState) -> Vec<String> {
 pub(crate) struct Interpreter {
     sched: Scheduler,
     metas: HashMap<String, (RepoCheckoutMeta, Option<String>)>,
+    /// Ref-derived fields of the last accepted status, per checkout path. A
+    /// watch poll reuses them while the refs did not change.
+    refs_checks: HashMap<String, Arc<RefsCheck>>,
     pane_req: Option<RightPaneRequest>,
     writes: VecDeque<WriteJob>,
     remote: RemoteQueue,
@@ -1166,6 +1171,7 @@ impl Interpreter {
         Self {
             sched: Scheduler::new(cap),
             metas: HashMap::new(),
+            refs_checks: HashMap::new(),
             pane_req: None,
             writes: VecDeque::new(),
             remote: RemoteQueue::new(),
@@ -2263,8 +2269,15 @@ impl Interpreter {
                         }),
                     );
                 }
-                SpawnKind::ProcessRepo { gen, path, .. } => {
+                SpawnKind::ProcessRepo {
+                    gen, path, fresh, ..
+                } => {
                     let cwd = opts.cwd.clone();
+                    let previous = if fresh {
+                        None
+                    } else {
+                        self.refs_checks.get(&path).cloned()
+                    };
                     let show_hidden = state.show_hidden;
                     let meta = self.metas.get(&path).cloned().or_else(|| {
                         state
@@ -2292,14 +2305,19 @@ impl Interpreter {
                             path: path.clone(),
                         },
                         Box::new(move || {
+                            let mut refs_check = None;
                             let snap = match meta_or_snapshot {
-                                Ok((meta, override_name)) => process_repo(
+                                Ok((meta, override_name)) => process_repo_live(
                                     &path,
                                     &cwd,
-                                    false,
                                     override_name.as_deref(),
                                     &meta,
-                                ),
+                                    previous.as_ref(),
+                                )
+                                .map(|(snap, check)| {
+                                    refs_check = check;
+                                    snap
+                                }),
                                 Err(snapshot) => {
                                     let next =
                                         compute_reload_repo(&cwd, &snapshot, &path, show_hidden);
@@ -2338,6 +2356,7 @@ impl Interpreter {
                                 path,
                                 snap,
                                 facts,
+                                refs_check,
                             }
                         }),
                     );
@@ -2451,6 +2470,8 @@ impl Interpreter {
                     .into_iter()
                     .map(|(path, meta, ov)| (path, (meta, ov)))
                     .collect();
+                self.refs_checks
+                    .retain(|path, _| self.metas.contains_key(path));
                 self.queue_due_pr_lookups(state, opts);
                 // A walk with nothing to load ends the collect here, not on a repo result.
                 self.after_collection_step(state, &decision);
@@ -2461,10 +2482,15 @@ impl Interpreter {
                 path,
                 snap,
                 facts,
+                refs_check,
             } => {
                 if !self.sched.accept_repo_result(gen, &path) {
                     return;
                 }
+                match refs_check {
+                    Some(check) => self.refs_checks.insert(path.clone(), check),
+                    None => self.refs_checks.remove(&path),
+                };
                 // A result of the running collect waits for the collect
                 // end; the focused checkout's result and one from outside
                 // the collect (single-checkout `r`) apply at once, with

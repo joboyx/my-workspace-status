@@ -44,6 +44,7 @@ pub mod helpers;
 pub(crate) mod parallel;
 #[cfg(test)]
 pub(crate) mod parity_registry;
+pub(crate) mod refs_stamp;
 pub mod render;
 pub mod settings;
 pub mod snapshot;

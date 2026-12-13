@@ -3,22 +3,25 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::config::{default_branch_override_for, WorkspaceStatusConfig};
 use crate::git::{
     classify_upstream_rewrite, default_branch_or_guess, exec_git_checked, exec_git_z,
     head_equals_ref, is_ancestor, known_default_branch_name, list_local_branches,
     list_worktrees_porcelain, resolve_default_branch_tip_ref, rev_parse_quiet,
+    with_every_run_answered, UpstreamRewrite,
 };
 use crate::helpers::{
     is_default_branch, path_is_under_any, DETACHED_HEAD_BRANCH, STATUS_FAILED_NOTE,
     UNKNOWN_HEAD_BRANCH, UPSTREAM_GONE_NOTE,
 };
 use crate::parallel::map_with_concurrency;
+use crate::refs_stamp::RefsStamp;
 use crate::snapshot::{CheckoutKind, FileChange, RepoSnapshot, SyncStatus};
 use crate::worktrees::{
     classify_merged_into_default, is_main_worktree_checkout, linked_worktrees_under_cwd,
-    parse_worktree_list_porcelain,
+    may_have_linked_worktrees, parse_worktree_list_porcelain,
 };
 
 #[derive(Debug, Clone)]
@@ -491,7 +494,9 @@ pub fn expand_repos_with_linked_worktrees(
 
     for primary in &listing_roots {
         let primary_abs = cwd.join(primary);
-        if !is_main_checkout(&primary_abs) {
+        // Most repos have no linked worktree: a directory read is far cheaper
+        // than a git process that lists only the main checkout.
+        if !is_main_checkout(&primary_abs) || !may_have_linked_worktrees(&primary_abs) {
             continue;
         }
         let porcelain = list_worktrees_porcelain(&primary_abs);
@@ -538,7 +543,7 @@ fn override_for_path(
 }
 
 /// Merge-into-default for one checkout, against the default branch
-/// `default_name` and its tip `default_tip_ref` that [`process_repo`]
+/// `default_name` and its tip `default_tip_ref` that [`RefFields::read`]
 /// resolved once for the checkout.
 ///
 /// Same-commit as the default tip is open (`Some(false)`), not merged.
@@ -563,12 +568,157 @@ fn compute_merged_into_default(
     }
 }
 
+/// The [`RepoSnapshot`] fields that come from refs, not from the working
+/// tree. They need most of the git processes of a check.
+#[derive(Debug, Clone)]
+struct RefFields {
+    default_branch: Option<String>,
+    default_tip_ref: Option<String>,
+    merged_into_default: Option<bool>,
+    head: String,
+    local_branches: Vec<String>,
+    upstream_rewrite: Option<UpstreamRewrite>,
+}
+
+impl RefFields {
+    /// Read the fields of the checkout at `repo_dir` from git.
+    ///
+    /// Each git file they depend on must be in [`RefsStamp`]: a live check
+    /// reuses the fields while that stamp, `branch_state` and
+    /// `override_name` stay the same.
+    fn read(repo_dir: &Path, branch_state: &BranchState, override_name: Option<&str>) -> Self {
+        // Resolve the default branch and its tip once; merge-into-default and
+        // the snapshot row share them. The row keeps only a known default (PR
+        // status never guesses); classification guesses the same way as the
+        // `d` switch target, and falls back to `main` when nothing exists.
+        let default_branch = known_default_branch_name(repo_dir, override_name);
+        let default_name = default_branch_or_guess(repo_dir, default_branch.clone())
+            .unwrap_or_else(|| "main".to_string());
+        let default_name = default_name.as_str();
+        let default_tip_ref = resolve_default_branch_tip_ref(repo_dir, default_name);
+        let merged_into_default = compute_merged_into_default(
+            repo_dir,
+            &branch_state.branch,
+            override_name,
+            default_name,
+            default_tip_ref.as_deref(),
+        );
+        let head = rev_parse_quiet("HEAD", repo_dir).unwrap_or_default();
+        let local_branches = list_local_branches(repo_dir)
+            .into_iter()
+            .map(|b| b.name)
+            .collect();
+        // Only a diverged branch can have its upstream rewritten under it.
+        let upstream_rewrite = match (&branch_state.sync_status, &branch_state.upstream) {
+            (SyncStatus::Diverged, Some(upstream)) => {
+                classify_upstream_rewrite(repo_dir, &branch_state.branch, upstream)
+            }
+            _ => None,
+        };
+        Self {
+            default_branch,
+            default_tip_ref,
+            merged_into_default,
+            head,
+            local_branches,
+            upstream_rewrite,
+        }
+    }
+}
+
+/// What one [`process_repo_live`] run read from the refs of a checkout, and
+/// the state it read them in. The next run of that checkout takes it back.
+#[derive(Debug)]
+pub struct RefsCheck {
+    stamp: RefsStamp,
+    override_name: Option<String>,
+    branch_state: BranchState,
+    fields: RefFields,
+}
+
+/// Snapshot of one checkout, with every field read from git. `None` when
+/// `repo_path` holds no checkout.
 pub fn process_repo(
     repo_path: &str,
     cwd: &Path,
     do_fetch: bool,
     override_name: Option<&str>,
     meta: &RepoCheckoutMeta,
+) -> Option<RepoSnapshot> {
+    check_repo(
+        repo_path,
+        cwd,
+        do_fetch,
+        override_name,
+        meta,
+        |repo_dir, branch_state| RefFields::read(repo_dir, branch_state, override_name),
+    )
+}
+
+/// [`process_repo`] for the live refresh, which checks the same checkout
+/// again and again. Never fetches.
+///
+/// `previous` is what the last run of this checkout returned, or `None` to
+/// read every field from git. While the refs, the branch header of
+/// `git status` and the override are as they were in that run, its
+/// ref-derived fields are reused and `git status` is the only process.
+///
+/// The second value is for the next run. It is `None` when the refs cannot
+/// be stamped, or when a git command did not answer: its empty answer must
+/// not outlive this check.
+pub fn process_repo_live(
+    repo_path: &str,
+    cwd: &Path,
+    override_name: Option<&str>,
+    meta: &RepoCheckoutMeta,
+    previous: Option<&Arc<RefsCheck>>,
+) -> Option<(RepoSnapshot, Option<Arc<RefsCheck>>)> {
+    // Before any git command: a ref that moves during this check must make
+    // the next stamp differ.
+    let stamp = RefsStamp::read(&cwd.join(repo_path));
+    let mut check = None;
+    let snapshot = check_repo(
+        repo_path,
+        cwd,
+        false,
+        override_name,
+        meta,
+        |repo_dir, branch_state| {
+            let unchanged = previous.filter(|prev| {
+                stamp.as_ref() == Some(&prev.stamp)
+                    && prev.override_name.as_deref() == override_name
+                    && prev.branch_state == *branch_state
+            });
+            if let Some(prev) = unchanged {
+                check = Some(Arc::clone(prev));
+                return prev.fields.clone();
+            }
+            let (fields, answered) =
+                with_every_run_answered(|| RefFields::read(repo_dir, branch_state, override_name));
+            check = stamp.filter(|_| answered).map(|stamp| {
+                Arc::new(RefsCheck {
+                    stamp,
+                    override_name: override_name.map(str::to_string),
+                    branch_state: branch_state.clone(),
+                    fields: fields.clone(),
+                })
+            });
+            fields
+        },
+    )?;
+    Some((snapshot, check))
+}
+
+/// The one check behind [`process_repo`] and [`process_repo_live`]: fetch
+/// when asked, run `git status`, and take the ref-derived fields from
+/// `ref_fields`.
+fn check_repo(
+    repo_path: &str,
+    cwd: &Path,
+    do_fetch: bool,
+    override_name: Option<&str>,
+    meta: &RepoCheckoutMeta,
+    ref_fields: impl FnOnce(&Path, &BranchState) -> RefFields,
 ) -> Option<RepoSnapshot> {
     let repo_dir = cwd.join(repo_path);
     if !has_git_dir(&repo_dir) {
@@ -604,34 +754,14 @@ pub fn process_repo(
     let has_unstaged = !parsed.unstaged.is_empty();
     let has_staged = !parsed.staged.is_empty();
     let has_untracked = !parsed.untracked.is_empty();
-    // Resolve the default branch and its tip once; merge-into-default and
-    // the snapshot row share them. The row keeps only a known default (PR
-    // status never guesses); classification guesses the same way as the
-    // `d` switch target, and falls back to `main` when nothing exists.
-    let default_branch = known_default_branch_name(&repo_dir, override_name);
-    let default_name = default_branch_or_guess(&repo_dir, default_branch.clone())
-        .unwrap_or_else(|| "main".to_string());
-    let default_name = default_name.as_str();
-    let default_tip_ref = resolve_default_branch_tip_ref(&repo_dir, default_name);
-    let merged = compute_merged_into_default(
-        &repo_dir,
-        &branch_state.branch,
-        override_name,
-        default_name,
-        default_tip_ref.as_deref(),
-    );
-    let head = rev_parse_quiet("HEAD", &repo_dir).unwrap_or_default();
-    let local_branches = list_local_branches(&repo_dir)
-        .into_iter()
-        .map(|b| b.name)
-        .collect();
-    // Only a diverged branch can have its upstream rewritten under it.
-    let upstream_rewrite = match (&branch_state.sync_status, &branch_state.upstream) {
-        (SyncStatus::Diverged, Some(upstream)) => {
-            classify_upstream_rewrite(&repo_dir, &branch_state.branch, upstream)
-        }
-        _ => None,
-    };
+    let RefFields {
+        default_branch,
+        default_tip_ref,
+        merged_into_default,
+        head,
+        local_branches,
+        upstream_rewrite,
+    } = ref_fields(&repo_dir, &branch_state);
     Some(RepoSnapshot {
         repo: repo_path.to_string(),
         branch: branch_state.branch,
@@ -646,7 +776,7 @@ pub fn process_repo(
         changes,
         checkout_kind: meta.checkout_kind,
         primary_repo: meta.primary_repo.clone(),
-        merged_into_default: merged,
+        merged_into_default,
         default_branch_override: override_name.map(str::to_string),
         default_tip_ref,
         default_branch,
@@ -657,7 +787,7 @@ pub fn process_repo(
 /// Discover checkouts (walk + linked worktrees) without running `git status`.
 ///
 /// Each entry is `(path, checkout meta, default-branch override)`. Used by
-/// the TTY loop to stream [`process_repo`] jobs after a cheap discover.
+/// the TTY loop to stream [`process_repo_live`] jobs after a cheap discover.
 pub fn discover_checkouts(
     cwd: &Path,
     config: &WorkspaceStatusConfig,
@@ -1001,6 +1131,256 @@ mod upstream_rewrite_tests {
         let snap = snapshot(&fixture);
         assert_eq!(snap.sync_status, SyncStatus::UpToDate);
         assert_eq!(snap.upstream_rewrite, None);
+    }
+}
+
+#[cfg(test)]
+mod live_check_tests {
+    use super::*;
+    use crate::git::runs_started;
+    use crate::testutil::{
+        commit, git, init_repo, pull_fixture, unique_dir, upstream_rewrite_fixture, RewriteKind,
+    };
+    use std::path::PathBuf;
+
+    const META: RepoCheckoutMeta = RepoCheckoutMeta {
+        checkout_kind: CheckoutKind::Primary,
+        primary_repo: None,
+    };
+
+    /// One checkout that is checked again and again, as the live refresh
+    /// does it.
+    struct Live {
+        root: PathBuf,
+        repo: &'static str,
+        last: Option<Arc<RefsCheck>>,
+    }
+
+    impl Live {
+        fn new(root: &Path, repo: &'static str) -> Self {
+            Self {
+                root: root.to_path_buf(),
+                repo,
+                last: None,
+            }
+        }
+
+        /// Check once. Returns the snapshot and the git processes it took.
+        fn check(&mut self, override_name: Option<&str>) -> (RepoSnapshot, usize) {
+            let before = runs_started();
+            let (snap, check) = process_repo_live(
+                self.repo,
+                &self.root,
+                override_name,
+                &META,
+                self.last.as_ref(),
+            )
+            .expect("repo snapshot");
+            self.last = check;
+            (snap, runs_started() - before)
+        }
+
+        /// The same checkout with every field read from git.
+        fn fresh(&self, override_name: Option<&str>) -> RepoSnapshot {
+            process_repo(self.repo, &self.root, false, override_name, &META).expect("repo snapshot")
+        }
+    }
+
+    /// `down` on `feature` (no upstream, so the status header names no
+    /// commit) at `origin/main`, with a second branch `topic/a`, a remote
+    /// branch `origin/develop`, and a linked worktree on `main`.
+    fn feature_fixture() -> (PathBuf, PathBuf) {
+        let (root, _up, down) = pull_fixture("ws-live-check");
+        git(&down, &["checkout", "-q", "-b", "feature"]);
+        git(&down, &["branch", "topic/a"]);
+        git(
+            &down,
+            &["update-ref", "refs/remotes/origin/develop", "HEAD"],
+        );
+        git(&down, &["worktree", "add", "-q", "../linked", "main"]);
+        (root, down)
+    }
+
+    #[test]
+    fn an_unchanged_repo_costs_one_git_status() {
+        let (root, _down) = feature_fixture();
+        for repo in ["down", "linked"] {
+            let mut live = Live::new(&root, repo);
+            let (first, full) = live.check(None);
+            assert!(full > 1, "{repo}: nothing to reuse yet: {full}");
+            assert_eq!(first, live.fresh(None), "{repo}");
+            let (again, runs) = live.check(None);
+            assert_eq!(runs, 1, "{repo}");
+            assert_eq!(again, first, "{repo}");
+        }
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_working_tree_edit_costs_one_git_status_and_shows() {
+        let (root, down) = feature_fixture();
+        let mut live = Live::new(&root, "down");
+        live.check(None);
+        fs::write(down.join("README.md"), "edited\n").unwrap();
+        fs::write(down.join("new.txt"), "new\n").unwrap();
+        let (snap, runs) = live.check(None);
+        assert_eq!(runs, 1);
+        assert!(snap.has_unstaged && snap.has_untracked);
+        assert_eq!(snap, live.fresh(None));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// Each change moves a ref-derived field, so a check that reused the old
+    /// fields would differ from the fresh one.
+    #[test]
+    fn a_ref_change_gives_the_same_snapshot_as_a_fresh_check() {
+        type Change = fn(root: &Path, down: &Path);
+        let changes: [(&str, Change); 8] = [
+            ("new commit", |_, down| commit(down, "one.txt")),
+            ("branch switch", |_, down| {
+                git(down, &["checkout", "-q", "topic/a"]);
+            }),
+            ("new branch with a slash", |_, down| {
+                git(down, &["branch", "topic/b"]);
+            }),
+            ("deleted branch", |_, down| {
+                git(down, &["branch", "-q", "-D", "topic/a"]);
+            }),
+            ("deleted packed branch", |_, down| {
+                git(down, &["pack-refs", "--all"]);
+                git(down, &["branch", "-q", "-D", "topic/a"]);
+            }),
+            ("remote ref update", |root, down| {
+                commit(&root.join("up"), "up.txt");
+                git(down, &["fetch", "-q"]);
+            }),
+            ("origin/HEAD", |_, down| {
+                let target = "refs/remotes/origin/develop";
+                git(down, &["symbolic-ref", "refs/remotes/origin/HEAD", target]);
+            }),
+            ("tag with the name of a branch", |_, down| {
+                git(down, &["tag", "topic/a"]);
+            }),
+        ];
+        for (label, change) in changes {
+            let (root, down) = feature_fixture();
+            let mut live = Live::new(&root, "down");
+            let (before, _) = live.check(None);
+            change(&root, &down);
+            let (after, _) = live.check(None);
+            assert_eq!(after, live.fresh(None), "{label}");
+            assert_ne!(after, before, "{label}: the change must show");
+            assert_eq!(live.check(None), (after, 1), "{label}: cheap again");
+            let _ = fs::remove_dir_all(root);
+        }
+    }
+
+    #[test]
+    fn packed_refs_give_the_same_snapshot() {
+        let (root, down) = feature_fixture();
+        let mut live = Live::new(&root, "down");
+        let (before, _) = live.check(None);
+        git(&down, &["pack-refs", "--all"]);
+        let (after, _) = live.check(None);
+        assert_eq!(after, live.fresh(None));
+        assert_eq!(after, before);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// The main checkout sees the commit only through the shared refs: its
+    /// own `HEAD` and branch stay where they are.
+    #[test]
+    fn a_commit_in_a_linked_worktree_merges_the_main_checkouts_branch() {
+        let root = unique_dir("ws-live-linked");
+        let app = root.join("app");
+        init_repo(&app);
+        git(&app, &["checkout", "-q", "-b", "feature"]);
+        git(&app, &["worktree", "add", "-q", "../linked", "main"]);
+        let mut live = Live::new(&root, "app");
+        assert_eq!(live.check(None).0.merged_into_default, Some(false));
+        commit(&root.join("linked"), "linked.txt");
+        let (snap, _) = live.check(None);
+        assert_eq!(snap.merged_into_default, Some(true));
+        assert_eq!(snap, live.fresh(None));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_new_override_is_not_answered_from_the_last_check() {
+        let (root, _down) = feature_fixture();
+        let mut live = Live::new(&root, "down");
+        live.check(None);
+        let (snap, _) = live.check(Some("topic/a"));
+        assert_eq!(snap.default_branch.as_deref(), Some("topic/a"));
+        assert_eq!(snap, live.fresh(Some("topic/a")));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// `git gc` expires reflog entries and moves no ref; the rewrite
+    /// classification reads them.
+    #[test]
+    fn an_expired_upstream_reflog_ends_the_rewrite() {
+        let fixture = upstream_rewrite_fixture(RewriteKind::Dropped);
+        let mut live = Live::new(&fixture.root, "checkout");
+        assert!(live.check(None).0.upstream_rewrite.is_some());
+        let expire = ["reflog", "expire", "--expire=now", "--all"];
+        git(&fixture.checkout, &expire);
+        let (snap, _) = live.check(None);
+        assert_eq!(snap.upstream_rewrite, None);
+        assert_eq!(snap, live.fresh(None));
+    }
+
+    /// `fetch --unshallow` adds history below the same refs.
+    #[test]
+    fn deepening_a_shallow_clone_updates_the_merge_state() {
+        let root = unique_dir("ws-live-shallow");
+        let up = root.join("up");
+        init_repo(&up);
+        let clone = ["clone", "-q", "--no-local", "--depth=1", "up", "down"];
+        git(&root, &clone);
+        let down = root.join("down");
+        git(&down, &["checkout", "-q", "-b", "feature"]);
+        commit(&up, "one.txt");
+        commit(&up, "two.txt");
+        git(&down, &["fetch", "-q", "--depth=1"]);
+        let mut live = Live::new(&root, "down");
+        assert_eq!(live.check(None).0.merged_into_default, Some(false));
+        git(&down, &["fetch", "-q", "--unshallow"]);
+        assert_eq!(live.check(None).0.merged_into_default, Some(true));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// Discovery asks git only about a repo that has linked worktrees, and
+    /// finds the same checkouts as `git worktree list` in each state.
+    #[test]
+    fn discovery_lists_worktrees_only_where_there_are_some() {
+        let root = unique_dir("ws-live-discover");
+        let app = root.join("app");
+        init_repo(&app);
+        let config = WorkspaceStatusConfig::with_defaults();
+        let discover = || {
+            let before = runs_started();
+            let found: Vec<(String, CheckoutKind, Option<String>)> =
+                discover_checkouts(&root, &config, None)
+                    .into_iter()
+                    .map(|(path, meta, _)| (path, meta.checkout_kind, meta.primary_repo))
+                    .collect();
+            (found, runs_started() - before)
+        };
+        let primary = ("app".to_string(), CheckoutKind::Primary, None);
+        let linked = (
+            "app/.worktrees/feat".to_string(),
+            CheckoutKind::Linked,
+            Some("app".to_string()),
+        );
+        assert_eq!(discover(), (vec![primary.clone()], 0), "never had one");
+        git(&app, &["worktree", "add", "-q", ".worktrees/feat"]);
+        assert_eq!(discover(), (vec![primary.clone(), linked], 1), "has one");
+        git(&app, &["worktree", "remove", ".worktrees/feat"]);
+        assert_eq!(discover(), (vec![primary.clone()], 0), "removed");
+        fs::create_dir_all(app.join(".git/worktrees")).unwrap();
+        assert_eq!(discover(), (vec![primary], 0), "empty directory");
+        let _ = fs::remove_dir_all(root);
     }
 }
 

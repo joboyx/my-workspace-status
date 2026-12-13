@@ -5325,6 +5325,54 @@ pub(super) fn drain_jobs(interp: &mut Interpreter, state: &mut AppState, rounds:
     }
 }
 
+/// Schedule `effect` and run every job. Returns the checkouts whose status
+/// was read, with the git processes each read started.
+fn status_git_runs(
+    interp: &mut Interpreter,
+    state: &mut AppState,
+    effect: Effect,
+) -> Vec<(String, usize)> {
+    schedule_effect(interp, state, effect, &Action::None);
+    let mut runs = Vec::new();
+    for _ in 0..20 {
+        for (id, work) in capture_jobs(interp, state) {
+            let before = crate::git::runs_started();
+            let outcome = work();
+            if let JobOutcome::RepoStatus { path, .. } = &outcome {
+                runs.push((path.clone(), crate::git::runs_started() - before));
+            }
+            apply_id(interp, state, id, outcome);
+        }
+    }
+    runs
+}
+
+/// An idle watch poll costs one git process per checkout. A reload reads
+/// every field from git again, and the poll after it is cheap again.
+#[test]
+fn a_watch_poll_of_an_unchanged_repo_runs_one_git_and_a_reload_runs_them_all() {
+    let (root, mut state) = git_app_state("ws-effect-watch-cheap", "main", false);
+    let mut interp = Interpreter::with_cap(4);
+    let mut poll = |effect: Effect| match status_git_runs(&mut interp, &mut state, effect)[..] {
+        [(ref path, runs)] if path == "app" => runs,
+        ref other => panic!("one status of app expected: {other:?}"),
+    };
+    let full = poll(Effect::WatchRefresh);
+    assert!(full > 1, "the first poll reads every field: {full}");
+    assert_eq!(poll(Effect::WatchRefresh), 1, "nothing changed");
+    assert_eq!(poll(Effect::ReloadSnapshot), full, "r on the workspace");
+    assert_eq!(poll(Effect::WatchRefresh), 1);
+    let reload_app = Effect::ReloadRepo { repo: "app".into() };
+    assert_eq!(poll(reload_app), full, "r on the checkout");
+    assert_eq!(poll(Effect::WatchRefresh), 1);
+
+    crate::testutil::git(&root.join("app"), &["branch", "topic/new"]);
+    assert!(poll(Effect::WatchRefresh) > 1, "a ref changed");
+    let row = &state.snapshot.repos[0];
+    assert_eq!(row.local_branches, ["main", "topic/new"]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// Off (the launch default): the launch ask, a landed `r` reload, and a
 /// finished Pull wave queue no activity count and run no git for it.
 #[test]
@@ -6639,6 +6687,7 @@ fn apply_app_status(interp: &mut Interpreter, state: &mut AppState, gen: u64, br
             path: "app".into(),
             snap: Some(snap),
             facts: Some(Default::default()),
+            refs_check: None,
         },
     );
 }
@@ -7522,6 +7571,7 @@ mod store_io_off_loop {
             path: "app".into(),
             snap: Some(repo("app", true)),
             facts: Some(facts),
+            refs_check: None,
         }
     }
 
@@ -7821,6 +7871,7 @@ mod status_batch {
             path: path.into(),
             snap: Some(repo(path, true)),
             facts: Some(Default::default()),
+            refs_check: None,
         }
     }
 
@@ -7927,6 +7978,7 @@ mod status_batch {
                 path: "a".into(),
                 snap: Some(reloaded),
                 facts: Some(Default::default()),
+                refs_check: None,
             },
         );
         assert_eq!(
@@ -8013,6 +8065,7 @@ mod status_batch {
                 path: "a".into(),
                 snap: Some(feature),
                 facts: Some(Default::default()),
+                refs_check: None,
             },
         );
         assert!(interp.pr_badges.is_empty(), "held: no lookup yet");
