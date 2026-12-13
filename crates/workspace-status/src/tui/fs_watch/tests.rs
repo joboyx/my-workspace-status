@@ -129,6 +129,8 @@ fn a_path_maps_to_the_checkouts_it_touches() {
         ("app/.worktrees/feat/.git", Removed, &["layout"]),
         ("app/.git/", Modified, none),
         ("app/", Removed, &["layout"]),
+        ("app/", Created, &["layout"]),
+        ("app/.worktrees/", Created, &["layout"]),
         ("app/vendor/", Renamed, &["layout"]),
         ("app/vendor/lib/", Renamed, &["layout"]),
         // Inside a repo that discovery did not list.
@@ -181,6 +183,16 @@ fn a_changed_ignore_file_counts_and_its_new_rules_apply() {
     assert!(rules
         .says("app/docs/.gitignore", Change::Created)
         .is_empty());
+}
+
+#[test]
+fn a_replaced_checkout_brings_its_own_ignore_rules() {
+    let mut rules = Rules::new();
+    assert!(rules.says("app/target/x", Change::Created).is_empty());
+
+    write(&rules.root, "app/.gitignore", "docs/\n");
+    assert_eq!(rules.says("app/", Change::Renamed), ["layout"]);
+    assert_eq!(rules.says("app/target/x", Change::Created), ["app"]);
 }
 
 #[test]
@@ -366,6 +378,13 @@ impl Live {
         write(&self.root, &format!("{mark}/mark.txt"), "mark");
         self.until(&changed(mark))
     }
+
+    /// Read every message of the changes so far. After the first mark they
+    /// were all handled, and after the second they were all read.
+    fn settle(&mut self) {
+        self.sync("mark-1");
+        self.sync("mark-2");
+    }
 }
 
 impl Drop for Live {
@@ -457,6 +476,48 @@ fn a_repo_moved_in_or_away_changes_the_layout() {
     let _ = fs::remove_dir_all(outside);
 }
 
+/// The checkout list stays the same in the tests of a replaced checkout.
+#[test]
+fn a_checkout_moved_away_and_back_is_still_watched() {
+    let feat = "app/.worktrees/feat";
+    let mut live = Live::start(
+        |root| {
+            write(root, "app/.gitignore", "/.worktrees/\n");
+            let add = ["worktree", "add", "-q", ".worktrees/feat"];
+            git(&root.join("app"), &add);
+        },
+        &[linked_checkout(feat, "feat")],
+    );
+    let (app, away) = (live.root.join("app"), live.root.join("away"));
+    fs::rename(&app, &away).unwrap();
+    fs::rename(&away, &app).unwrap();
+    live.until(&WatchMessage::Layout);
+    live.settle();
+
+    write(&live.root, "app/README.md", "edited\n");
+    live.until(&changed("app"));
+    write(&live.root, "app/.worktrees/feat/README.md", "edited\n");
+    live.until(&changed(feat));
+}
+
+#[test]
+fn a_new_repo_in_place_of_a_checkout_is_watched() {
+    let mut live = Live::start(|_| {}, &[]);
+    let app = live.root.join("app");
+    fs::remove_dir_all(&app).unwrap();
+    live.until(&WatchMessage::Layout);
+    live.settle();
+
+    init_repo(&app);
+    live.until(&WatchMessage::Layout);
+    live.settle();
+    git(&app, &["commit", "-q", "--allow-empty", "-m", "empty"]);
+    live.until(&changed("app"));
+    live.settle();
+    write(&live.root, "app/README.md", "edited\n");
+    live.until(&changed("app"));
+}
+
 #[test]
 fn a_new_linked_worktree_is_watched_once_it_is_listed() {
     let mut live = Live::start(|root| write(root, "app/.gitignore", "/.worktrees/\n"), &[]);
@@ -484,4 +545,50 @@ fn a_root_that_cannot_be_opened_fails_and_ends_the_messages() {
         assert!(matches!(first, Some(WatchMessage::Failed(_))), "{first:?}");
         assert_eq!(messages.recv().await, None);
     });
+}
+
+/// A `git status` opens every folder. Were each open an event, the status
+/// after a message would lead to lost events, and those to the next status.
+#[cfg(target_os = "linux")]
+#[test]
+fn opening_watched_folders_and_files_is_no_event() {
+    let root = unique_dir("ws-fs-watch-open");
+    let dirs: Vec<PathBuf> = (0..100).map(|n| root.join(format!("d{n}"))).collect();
+    for dir in &dirs {
+        write(dir, "a.txt", "a\n");
+    }
+    let (sender, events) = std::sync::mpsc::channel();
+    let mut system = SystemWatcher::new(sender, notify::Config::default()).unwrap();
+    for dir in &dirs {
+        system.watch(dir, RecursiveMode::NonRecursive).unwrap();
+    }
+    for dir in &dirs {
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+        fs::read(dir.join("a.txt")).unwrap();
+    }
+    let new = dirs[0].join("new.txt");
+    fs::write(&new, "new\n").unwrap();
+    // Events come in order, so an open would be the first one.
+    let first = events.recv_timeout(DEADLINE).unwrap().unwrap();
+    assert_eq!(first.kind, EventKind::Create(CreateKind::File));
+    assert_eq!(first.paths, [new]);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_dropped_system_watcher_stops_while_it_waits() {
+    let root = unique_dir("ws-fs-watch-drop");
+    fs::create_dir_all(&root).unwrap();
+    let (sender, events) = std::sync::mpsc::channel();
+    let mut system = SystemWatcher::new(sender, notify::Config::default()).unwrap();
+    system.watch(&root, RecursiveMode::NonRecursive).unwrap();
+    drop(system);
+    // The thread that reads the events held the only sender.
+    let end = events.recv_timeout(DEADLINE);
+    assert_eq!(
+        end.unwrap_err(),
+        std::sync::mpsc::RecvTimeoutError::Disconnected
+    );
+    let _ = fs::remove_dir_all(root);
 }

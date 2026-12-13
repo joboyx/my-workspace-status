@@ -1785,6 +1785,7 @@ dependencies = [
  "grep-regex",
  "grep-searcher",
  "ignore",
+ "inotify",
  "libc",
  "notify",
  "nucleo-matcher",

@@ -9,14 +9,17 @@
 //! macOS and Windows watch the workspace root with one recursive watch. On
 //! Linux a recursive watch costs one kernel watch per folder, so there the
 //! thread watches the folders that are not ignored, one by one, and adds
-//! new ones as they appear.
+//! new ones as they appear. The Linux watcher is our own ([`linux`]),
+//! because `notify` also reports each folder that a `git status` opens.
 //!
 //! What the caller cannot see from the messages, so a slow timer stays
 //! useful: a tracked file that also matches an ignore rule, a repo made in
-//! an ignored folder on Linux, and events that Windows drops (`notify` does
-//! not report them).
+//! an ignored folder or a write through a memory map on Linux, and events
+//! that Windows drops (`notify` does not report them).
 
 mod ignored;
+#[cfg(target_os = "linux")]
+mod linux;
 mod map;
 
 use std::collections::HashSet;
@@ -26,9 +29,14 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use ignore::gitignore::gitconfig_excludes_path;
-use notify::event::{CreateKind, ModifyKind, RemoveKind, RenameMode};
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::event::{CreateKind, ModifyKind, RemoveKind};
+use notify::{EventKind, RecursiveMode, Watcher};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
+
+#[cfg(target_os = "linux")]
+use linux::InotifyWatcher as SystemWatcher;
+#[cfg(not(target_os = "linux"))]
+use notify::RecommendedWatcher as SystemWatcher;
 
 use crate::refs_stamp::{common_dir, git_dir};
 use map::{Change, Checkout, CheckoutMap, Found};
@@ -221,8 +229,6 @@ impl Inbox {
     /// Put in what the system watcher reports.
     fn put_event(&self, event: notify::Result<notify::Event>) {
         match event {
-            // Linux reports every open and close, also of a file only read.
-            Ok(event) if event.kind.is_access() => {}
             Ok(event) => self.put(|waiting| {
                 if event.need_rescan() || waiting.events.len() >= MAX_WAITING_EVENTS {
                     waiting.lost = true;
@@ -263,7 +269,8 @@ fn watch(root: &Path, max_depth: u32, inbox: &Arc<Inbox>, outbox: &Outbox) -> Re
         .map_err(|error| format!("cannot open {}: {error}", root.display()))?;
     check_file_system(&root)?;
     let events = Arc::clone(inbox);
-    let system = notify::recommended_watcher(move |event| events.put_event(event))
+    let put_event = move |event| events.put_event(event);
+    let system = SystemWatcher::new(put_event, notify::Config::default())
         .map_err(|error| describe(&error))?;
     let mut worker = Worker {
         map: CheckoutMap::new(root.clone(), max_depth, &[], None),
@@ -291,7 +298,7 @@ fn watch(root: &Path, max_depth: u32, inbox: &Arc<Inbox>, outbox: &Outbox) -> Re
 struct Worker {
     root: PathBuf,
     max_depth: u32,
-    system: RecommendedWatcher,
+    system: SystemWatcher,
     map: CheckoutMap,
     /// [`WatchedCheckout::path`] by index in the map.
     names: Vec<String>,
@@ -394,21 +401,23 @@ impl Worker {
     /// Add what one event means to `found`.
     fn classify(&mut self, event: &notify::Event, found: &mut Found) {
         let change = match event.kind {
-            // Linux sent the two sides of this rename on their own before.
-            EventKind::Modify(ModifyKind::Name(RenameMode::Both)) => return,
             EventKind::Modify(ModifyKind::Name(_)) => Change::Renamed,
             EventKind::Create(_) => Change::Created,
             EventKind::Remove(_) => Change::Removed,
             _ => Change::Modified,
         };
         for path in &event.paths {
-            // The system already dropped these watches with the folder.
             if !RECURSIVE && self.watched.contains(path) {
                 match change {
-                    Change::Removed => {
-                        self.watched.remove(path);
+                    Change::Removed => self.unwatch(path),
+                    // The watches go along with a moved folder, and would
+                    // report its changes at the old path.
+                    Change::Renamed => {
+                        let moved = self.watched.iter().filter(|dir| dir.starts_with(path));
+                        for dir in moved.cloned().collect::<Vec<_>>() {
+                            self.unwatch(&dir);
+                        }
                     }
-                    Change::Renamed => self.watched.retain(|dir| !dir.starts_with(path)),
                     Change::Created | Change::Modified => {}
                 }
             }
@@ -433,10 +442,20 @@ impl Worker {
             if !is_real_dir(&path) {
                 continue;
             }
-            if !RECURSIVE && self.map.wants_dir(&path) {
-                // Renewed, because a folder that was replaced has the path
-                // of the old one, and the system dropped its watches.
-                self.watch_below(path.clone(), true, &mut seen)?;
+            if !RECURSIVE {
+                // A checkout in an ignored folder came along, and is not
+                // reached from `path`.
+                let starts = self.map.starts().filter(|start| start.starts_with(&path));
+                let mut starts: Vec<PathBuf> = starts.cloned().collect();
+                if self.map.wants_dir(&path) {
+                    starts.push(path.clone());
+                }
+                for start in starts {
+                    // Renewed, because a folder that was replaced has the
+                    // path of the old one, and the system dropped its
+                    // watches.
+                    self.watch_below(start, true, &mut seen)?;
+                }
             }
             found.layout |= !found.layout && self.holds_new_repo(&path);
         }
@@ -456,7 +475,7 @@ impl Worker {
     fn check_watches(&mut self, renew: bool) -> Result<bool, String> {
         let before = self.watched.clone();
         let mut seen = HashSet::new();
-        let mut starts = self.map.starts();
+        let mut starts: Vec<PathBuf> = self.map.starts().cloned().collect();
         if RECURSIVE {
             let all = starts.clone();
             starts.retain(|dir| !all.iter().any(|it| it != dir && dir.starts_with(it)));
@@ -465,9 +484,7 @@ impl Worker {
             self.watch_below(start, renew, &mut seen)?;
         }
         for old in before.difference(&seen) {
-            // An error means that the folder, and with it the watch, is gone.
-            let _ = self.system.unwatch(old);
-            self.watched.remove(old);
+            self.unwatch(old);
         }
         Ok(self.watched != before)
     }
@@ -532,6 +549,13 @@ impl Worker {
             Err(error) if dir != self.root && is_skippable(&error) => Ok(()),
             Err(error) => Err(describe(&error)),
         }
+    }
+
+    /// Take the watch on `dir` away.
+    fn unwatch(&mut self, dir: &Path) {
+        // An error means that the folder, and with it the watch, is gone.
+        let _ = self.system.unwatch(dir);
+        self.watched.remove(dir);
     }
 }
 

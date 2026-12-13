@@ -146,12 +146,10 @@ impl CheckoutMap {
 
     /// The folders that hold everything to watch: the root, then each
     /// working tree and git dir. They can be inside each other.
-    pub(super) fn starts(&self) -> Vec<PathBuf> {
+    pub(super) fn starts(&self) -> impl Iterator<Item = &PathBuf> {
         std::iter::once(&self.root)
             .chain(self.trees.keys())
             .chain(self.git_dirs.keys())
-            .cloned()
-            .collect()
     }
 
     /// Whether `path` is in a working tree.
@@ -216,26 +214,24 @@ impl CheckoutMap {
         found: &mut Found,
     ) {
         let moved = change != Change::Modified;
-        if matches!(change, Change::Removed | Change::Renamed) && self.above.contains(path) {
+        let counts = if moved && self.above.contains(path) {
             found.layout = true;
-            return;
-        }
-        if path.file_name() == Some(OsStr::new(".git")) {
+            // The checkout that is there now has its own ignore files.
+            self.forget_rules();
+            true
+        } else if path.file_name() == Some(OsStr::new(".git")) {
             let parent = path.parent().unwrap_or(path);
             found.layout |= moved && (self.is_checkout(parent) || self.is_reachable(parent));
-            return;
-        }
-        if self.is_worktree_entry(path) {
+            true
+        } else if self.is_worktree_entry(path) {
             found.layout |= moved;
-            if change == Change::Created {
-                found.appeared.push(path.to_path_buf());
+            true
+        } else {
+            match self.locate(path) {
+                Place::Outside => self.is_reachable(path),
+                Place::GitDir(dir, rel) => self.classify_git(dir, rel, found),
+                Place::Tree(tree) => self.classify_tree(tree, path, moved, is_dir, found),
             }
-            return;
-        }
-        let counts = match self.locate(path) {
-            Place::Outside => self.is_reachable(path),
-            Place::GitDir(dir, rel) => self.classify_git(dir, rel, found),
-            Place::Tree(tree) => self.classify_tree(tree, path, moved, is_dir, found),
         };
         if counts && matches!(change, Change::Created | Change::Renamed) {
             found.appeared.push(path.to_path_buf());
