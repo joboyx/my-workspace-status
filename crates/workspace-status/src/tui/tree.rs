@@ -20,6 +20,7 @@ use super::icons::{
     icon_status_failed, icon_viewed, icon_workspace, status_letter_from_change, tui_file_badge,
     tui_merge_mark, tui_sync_mark, upstream_rewrite_short_text, IconKind, StatusColorRole,
 };
+use super::label_cut::{checkout_names, CheckoutName, SegPart};
 use super::pr_status::PrState;
 use super::tree_focus::TreeFocus;
 
@@ -65,6 +66,9 @@ pub struct NodeChrome {
     pub checkout_total: usize,
     /// Workspace root only: the focus chip while a focus query is set.
     pub focus_chip: Option<FocusChip>,
+    /// How the checkout's name relates to its siblings' names, for the cut
+    /// of a narrow row.
+    pub checkout_name: CheckoutName,
 }
 
 /// The focus chip of the workspace row: `◎ <query> · <focused>/<total> repos`.
@@ -106,6 +110,9 @@ pub struct TextSeg {
     /// for its glyph columns (spaces around the glyph excluded), and `gh`
     /// lists one popover section per tagged segment.
     pub icon: Option<IconKind>,
+    /// How the segment gives way when the row is too narrow for its label.
+    /// Trailing segments and icons do not use it.
+    pub part: SegPart,
 }
 
 /// Semantic colour token for a tree segment.
@@ -413,10 +420,28 @@ fn family_nodes(
     if has_linked && has_primary {
         return vec![family_container(primary, members, tree_mode)];
     }
-    members
+    let mut nodes: Vec<TreeNode> = members
         .into_iter()
         .map(|m| repo_or_checkout(m, NodeKind::Repo, tree_mode))
-        .collect()
+        .collect();
+    name_sibling_checkouts(&mut nodes);
+    nodes
+}
+
+/// Tell each checkout row of one family how its name relates to the names
+/// of the others.
+fn name_sibling_checkouts(nodes: &mut [TreeNode]) {
+    let labels: Vec<String> = nodes
+        .iter()
+        .map(|node| match node.kind {
+            NodeKind::Repo => linked_short_name(&node.chrome.path, node.primary_repo.as_deref()),
+            _ => node.label.clone(),
+        })
+        .collect();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    for (node, name) in nodes.iter_mut().zip(checkout_names(&labels)) {
+        node.chrome.checkout_name = name;
+    }
 }
 
 /// Family checkout order: the primary first, then linked checkouts by path.
@@ -433,10 +458,11 @@ fn family_container(
     members: Vec<&WorkspaceRepoSnapshot>,
     tree_mode: bool,
 ) -> TreeNode {
-    let children: Vec<TreeNode> = members
+    let mut children: Vec<TreeNode> = members
         .iter()
         .map(|m| repo_or_checkout(m, NodeKind::Checkout, tree_mode))
         .collect();
+    name_sibling_checkouts(&mut children);
     let hidden = members.iter().all(|m| m.hidden);
     let change_count = children.iter().map(|c| c.chrome.change_count).sum();
     let statuses: Vec<SyncStatus> = members.iter().map(|m| m.sync_status).collect();
@@ -966,6 +992,7 @@ fn icon_seg(text: &str, role: SegRole) -> TextSeg {
         bold: false,
         dim: false,
         icon: None,
+        part: SegPart::default(),
     }
 }
 
@@ -977,6 +1004,7 @@ fn text_seg(text: impl Into<String>, role: SegRole) -> TextSeg {
         bold: false,
         dim: false,
         icon: None,
+        part: SegPart::default(),
     }
 }
 
@@ -1127,6 +1155,7 @@ pub fn file_type_seg(path: &str, ascii: bool) -> TextSeg {
         bold: false,
         dim: false,
         icon: Some(IconKind::FileType),
+        part: SegPart::default(),
     }
 }
 
@@ -1152,7 +1181,10 @@ fn file_segments(change: &FileChange, tree_mode: bool, ascii: bool) -> NodeSegme
         } else {
             old
         };
-        segments.push(text_seg(format!("{old_name} → "), SegRole::Muted));
+        segments.push(TextSeg {
+            part: SegPart::Detail,
+            ..text_seg(format!("{old_name} → "), SegRole::Muted)
+        });
     }
     segments.push(TextSeg {
         text: name,
@@ -1161,6 +1193,7 @@ fn file_segments(change: &FileChange, tree_mode: bool, ascii: bool) -> NodeSegme
         bold: false,
         dim: false,
         icon: None,
+        part: SegPart::FileName,
     });
     if !tree_mode && !dir.is_empty() {
         segments.push(TextSeg {
@@ -1170,6 +1203,7 @@ fn file_segments(change: &FileChange, tree_mode: bool, ascii: bool) -> NodeSegme
             bold: false,
             dim: true,
             icon: None,
+            part: SegPart::Detail,
         });
     }
 
@@ -1180,6 +1214,7 @@ fn file_segments(change: &FileChange, tree_mode: bool, ascii: bool) -> NodeSegme
         bold: true,
         dim: false,
         icon: Some(status.icon_kind()),
+        part: SegPart::default(),
     }];
     NodeSegments { segments, trailing }
 }
@@ -1281,6 +1316,7 @@ fn repo_segments(node: &TreeNode, in_no_updates: bool, ascii: bool) -> NodeSegme
             bold: true,
             dim: false,
             icon: None,
+            part: SegPart::default(),
         }];
         let mut trailing = sync_trailing(&node.chrome, in_no_updates, ascii);
         push_trailing_item(
@@ -1323,6 +1359,7 @@ fn repo_segments(node: &TreeNode, in_no_updates: bool, ascii: bool) -> NodeSegme
             bold: true,
             dim: false,
             icon: None,
+            part: SegPart::Checkout(node.chrome.checkout_name.clone()),
         });
         if let Some(primary) = node.primary_repo.as_deref() {
             segments.push(TextSeg {
@@ -1332,6 +1369,7 @@ fn repo_segments(node: &TreeNode, in_no_updates: bool, ascii: bool) -> NodeSegme
                 bold: false,
                 dim: true,
                 icon: None,
+                part: SegPart::Detail,
             });
         }
     } else {
@@ -1342,10 +1380,15 @@ fn repo_segments(node: &TreeNode, in_no_updates: bool, ascii: bool) -> NodeSegme
             bold: true,
             dim: false,
             icon: None,
+            part: SegPart::default(),
         });
     }
-    segments.push(text_seg("  ", SegRole::Muted));
-    segments.push(text_seg(node.chrome.branch.clone(), branch_role));
+    for (text, role) in [("  ", SegRole::Muted), (&node.chrome.branch, branch_role)] {
+        segments.push(TextSeg {
+            part: SegPart::Branch,
+            ..text_seg(text, role)
+        });
+    }
 
     let mut trailing = sync_trailing(&node.chrome, in_no_updates, ascii);
     if node.chrome.change_count > 0 {
@@ -1403,6 +1446,7 @@ fn checkout_segments(node: &TreeNode, in_no_updates: bool, ascii: bool) -> NodeS
             bold: true,
             dim: false,
             icon: None,
+            part: SegPart::Checkout(node.chrome.checkout_name.clone()),
         },
     ];
     let mut trailing = sync_trailing(&node.chrome, in_no_updates, ascii);
@@ -1429,6 +1473,7 @@ fn workspace_segments(node: &TreeNode, ascii: bool) -> NodeSegments {
                 bold: true,
                 dim: false,
                 icon: None,
+                part: SegPart::default(),
             },
         ],
         trailing: vec![icon_text_seg(

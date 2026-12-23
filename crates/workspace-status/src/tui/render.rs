@@ -63,6 +63,7 @@ use super::icons::{
     IconSpec, CURSOR_BAR, CURSOR_BAR_INACTIVE, FOLD_COLLAPSED, FOLD_COLLAPSED_ASCII, FOLD_EXPANDED,
     FOLD_EXPANDED_ASCII,
 };
+use super::label_cut::{label_view, slice_segs, SegPart};
 use super::line_blame::{fit_annotation, relative_age, short_sha, BlameSide, BLAME_MENU_ROWS};
 use super::ops::RevertScope;
 use super::outage::outage_header_text;
@@ -1738,6 +1739,7 @@ fn draw_explorer_tree(
         bold: false,
         dim: false,
         icon: None,
+        part: SegPart::default(),
     };
     let checkout = state
         .tabs
@@ -2102,6 +2104,7 @@ fn paint_tree_row(
             bold: false,
             dim: false,
             icon: None,
+            part: SegPart::default(),
         };
         if !segs.trailing.is_empty() {
             segs.trailing
@@ -2169,29 +2172,18 @@ fn segmented_icon_spans(
     width: usize,
     col_offset: usize,
 ) -> Vec<IconSpan> {
-    let layout = segmented_row_layout(depth, segs, width);
-    let (prefix_width, label_budget) = (layout.prefix_width, layout.label_budget);
+    let layout = segmented_row_layout(depth, segs, width, col_offset);
     let mut spans = Vec::new();
-    for (index, seg) in segs.segments.iter().enumerate() {
-        let Some(kind) = seg.icon else {
-            continue;
-        };
-        // Split the padding off the glyph so the label slice places the
-        // glyph exactly as paint does.
-        let (lead, core, tail) = split_seg_padding(seg);
-        let mut split: Vec<TextSeg> = segs.segments[..index].to_vec();
-        split.extend([lead, core, tail]);
-        split.extend_from_slice(&segs.segments[index + 1..]);
-        if let Some((x, w)) = painted_seg_span(
-            &split,
-            index + 1,
-            prefix_width,
-            col_offset,
-            label_budget,
-            width,
-        ) {
-            spans.push((kind, x, w));
+    let mut x = layout.prefix_width;
+    for seg in &layout.label {
+        if let Some(kind) = seg.icon {
+            let (lead, core, _) = split_seg_padding(seg);
+            let core_width = visible_width(&core.text);
+            if core_width > 0 {
+                spans.push((kind, x + visible_width(&lead.text), core_width));
+            }
         }
+        x += visible_width(&seg.text);
     }
     // Trailing columns are counted on the full run; the first
     // `trailing_skip` of them are cut off at the left.
@@ -2252,8 +2244,9 @@ fn split_seg_padding(seg: &TextSeg) -> (TextSeg, TextSeg, TextSeg) {
 struct SegmentedRowLayout {
     /// Edge marker, indent, and chevron.
     prefix_width: usize,
-    /// Columns the label may paint.
-    label_budget: usize,
+    /// Label as painted: what [`label_view`] shows in the columns left of
+    /// the trailing run.
+    label: Vec<TextSeg>,
     /// Trailing run as painted, flush with the right edge.
     trailing: Vec<TextSeg>,
     /// Row column where the painted trailing run starts.
@@ -2269,7 +2262,13 @@ struct SegmentedRowLayout {
 /// wider than the room after the prefix, the label gets no columns and the
 /// run is cut from the left, so its right edge stays on screen. A wide
 /// glyph cut by that edge drops whole, and a space fills its column.
-fn segmented_row_layout(depth: usize, segs: &NodeSegments, width: usize) -> SegmentedRowLayout {
+/// `col_offset` is the pan of the label.
+fn segmented_row_layout(
+    depth: usize,
+    segs: &NodeSegments,
+    width: usize,
+    col_offset: usize,
+) -> SegmentedRowLayout {
     let prefix_width = list_prefix_cols(depth);
     let room = width.saturating_sub(prefix_width);
     let trailing_width: usize = segs.trailing.iter().map(|s| visible_width(&s.text)).sum();
@@ -2277,7 +2276,7 @@ fn segmented_row_layout(depth: usize, segs: &NodeSegments, width: usize) -> Segm
     if trailing_width + pad <= room {
         return SegmentedRowLayout {
             prefix_width,
-            label_budget: room - trailing_width - pad,
+            label: label_view(&segs.segments, col_offset, room - trailing_width - pad),
             trailing: segs.trailing.clone(),
             trailing_x: prefix_width + room - trailing_width,
             trailing_skip: 0,
@@ -2287,36 +2286,11 @@ fn segmented_row_layout(depth: usize, segs: &NodeSegments, width: usize) -> Segm
     let shown: usize = trailing.iter().map(|s| visible_width(&s.text)).sum();
     SegmentedRowLayout {
         prefix_width,
-        label_budget: 0,
+        label: Vec::new(),
         trailing,
         trailing_x: prefix_width + room - shown,
         trailing_skip: trailing_width - shown,
     }
-}
-
-/// Painted span (column offset from the row start, width) of label
-/// segment `index` after [`slice_segs`] cuts the label at `col_offset` and
-/// the label budget, clipped to the row `width`. `None` when no cell of
-/// that segment is on screen.
-fn painted_seg_span(
-    segs: &[TextSeg],
-    index: usize,
-    prefix_width: usize,
-    col_offset: usize,
-    label_budget: usize,
-    width: usize,
-) -> Option<(usize, usize)> {
-    // Slice exactly as paint does, so a wide glyph cut by the offset
-    // moves the span the same way it moves the painted cells.
-    let painted_width = |end: usize| -> usize {
-        slice_segs(&segs[..end], col_offset, label_budget)
-            .iter()
-            .map(|s| visible_width(&s.text))
-            .sum()
-    };
-    let start = prefix_width + painted_width(index);
-    let end = (prefix_width + painted_width(index + 1)).min(width);
-    (start < end).then(|| (start, end - start))
 }
 
 fn paint_segmented_row(
@@ -2338,7 +2312,7 @@ fn paint_segmented_row(
     // A search-match row paints its text in the filter foreground: the
     // filter background can equal a segment colour (branch names).
     let match_fg = (flash.is_none() && !selected && search_match).then_some(search.fg);
-    let layout = segmented_row_layout(depth, segs, width);
+    let layout = segmented_row_layout(depth, segs, width, col_offset);
 
     let mut spans: Vec<Span> = Vec::new();
     let edge = selection_marker(selected, focused);
@@ -2360,9 +2334,8 @@ fn paint_segmented_row(
         Style::default().fg(palette.muted),
         bg,
     ));
-    let label = slice_segs(&segs.segments, col_offset, layout.label_budget);
-    let label_width: usize = label.iter().map(|s| visible_width(&s.text)).sum();
-    for seg in &label {
+    let label_width: usize = layout.label.iter().map(|s| visible_width(&s.text)).sum();
+    for seg in &layout.label {
         if seg.role == SegRole::FocusMatch {
             // Focus match: the search-match pill on any row background.
             let style = Style::default()
@@ -2456,35 +2429,6 @@ fn seg_style(seg: &TextSeg, palette: Palette) -> Style {
         style = style.add_modifier(Modifier::DIM);
     }
     style
-}
-
-fn slice_segs(segs: &[TextSeg], offset: usize, width: usize) -> Vec<TextSeg> {
-    if width == 0 {
-        return Vec::new();
-    }
-    let mut skip = offset;
-    let mut remain = width;
-    let mut out = Vec::new();
-    for seg in segs {
-        let sw = visible_width(&seg.text);
-        if skip >= sw {
-            skip -= sw;
-            continue;
-        }
-        let sliced = slice_cols(&seg.text, skip, remain);
-        skip = 0;
-        let used = visible_width(&sliced);
-        if !sliced.is_empty() {
-            let mut cut = seg.clone();
-            cut.text = sliced;
-            out.push(cut);
-        }
-        remain = remain.saturating_sub(used);
-        if remain == 0 {
-            break;
-        }
-    }
-    out
 }
 
 fn draw_right(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) {

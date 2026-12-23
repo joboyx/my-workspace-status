@@ -79,16 +79,19 @@ Lists of file rows: the workspace tree, the commit-file list (depth 1 right, dep
 | Feature | What | Tests |
 | --- | --- | --- |
 | `row-icons` | Rows paint devicons and status marks, and record icon hits for hover and pin popovers. | `commit_file_rows_record_icon_hits`, `file_row_badge_and_devicon_hits_cover_the_glyph_only`, `folder_summary_rows_paint_the_file_list_marks_flash_and_icon_hits`, `tree_rows_paint_the_same_icons_marks_flash_and_popovers_on_every_registry_tree_surface` |
+| `name-cut` | A label wider than its row is cut with `…`, never without a mark: the start and the end of a name stay (a file its extension), and the text beside the name (a rename source, a folder path) gives way first. One function cuts every list, `label_view`. A panned row is a plain window on the whole label. | `list_cuts_long_names_in_the_middle_on_every_registry_surface`, `tree_at_91_columns_tells_worktrees_of_one_ticket_apart`, `a_file_keeps_its_extension`, `text_beside_a_name_gives_way_first` |
 | `scroll` | Rows past the pane height scroll into view. | `folder_summary_scrolls_with_the_keys_and_wheel_and_resets_on_another_folder`, `list_vertical_bar_drags_and_track_click_jumps_on_every_registry_surface` |
 
-| Surface | Tab | Depth | Pane | Looks | Code anchors | `row-icons` | `scroll` |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `tree` | Workspace | 0 | left | boxed, flat | `draw_tree`, `tree_row_paint_segments` | supported | supported |
-| `files-d1` | Workspace | 1 | right | boxed, flat | `draw_right`, `draw_commit_file_list`, `commit_file_row_paint_segments` | supported | supported |
-| `files-d2` | Workspace | 2 | left | boxed, flat | `draw_commit_detail`, `draw_commit_file_list`, `commit_file_row_paint_segments` | supported | supported |
-| `compare-files` | Compare | - | left | boxed, flat | `draw_panes`, `draw_commit_file_list`, `commit_file_row_paint_segments` | supported | supported |
-| `summary` | Workspace 2, Compare | - | right | boxed, flat | `draw_folder_summary`, `folder_summary`, `summary_rows`, `summary_row_paint_segments_in`, `scroll_summary_by` | supported | supported |
-| `explorer-tree` | Explorer | - | left | boxed, flat | `draw_explorer_tree`, `explorer_row_segments`, `explorer_row_paint_segments` | supported | supported |
+| Surface | Tab | Depth | Pane | Looks | Code anchors | `row-icons` | `name-cut` | `scroll` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `tree` | Workspace | 0 | left | boxed, flat | `draw_tree`, `tree_row_paint_segments` | supported | supported | supported |
+| `files-d1` | Workspace | 1 | right | boxed, flat | `draw_right`, `draw_commit_file_list`, `commit_file_row_paint_segments` | supported | supported | supported |
+| `files-d2` | Workspace | 2 | left | boxed, flat | `draw_commit_detail`, `draw_commit_file_list`, `commit_file_row_paint_segments` | supported | supported | supported |
+| `compare-files` | Compare | - | left | boxed, flat | `draw_panes`, `draw_commit_file_list`, `commit_file_row_paint_segments` | supported | supported | supported |
+| `summary` | Workspace 2, Compare | - | right | boxed, flat | `draw_folder_summary`, `folder_summary`, `summary_rows`, `summary_row_paint_segments_in`, `scroll_summary_by` | supported | supported | supported |
+| `explorer-tree` | Explorer | - | left | boxed, flat | `draw_explorer_tree`, `explorer_row_segments`, `explorer_row_paint_segments` | supported | supported | supported |
+
+Two more lists paint names and keep their own cut, always marked with `…`. A graph ref chip is cut at its end (`[feature/ABC…]`, [graph.md](./graph.md)): the commit footer names the full ref. A PRs tab row cuts its repository path and title at the end to keep its columns: the detail pane names the branch.
 
 ### `line-viewers` — Line viewers
 

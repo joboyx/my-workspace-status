@@ -44,7 +44,7 @@ fn header_text(screen: &str) -> Option<String> {
 /// body line is painted below it. Right-pane cells only.
 fn long_path_diff_loaded(screen: &str) -> bool {
     let rows = right_rows(screen);
-    tree_cursor_on(screen, "very-long")
+    tree_cursor_on(screen, "very-lon…")
         && rows
             .first()
             .is_some_and(|row| row.starts_with(&format!("{TREE_HSCROLL_DIR}/")))

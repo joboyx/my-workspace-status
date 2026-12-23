@@ -4,7 +4,7 @@ One file per feature. Each file lists recipes with steps, the screen text to exp
 
 | # | File | Proves | Driven with |
 | --- | --- | --- | --- |
-| 1 | [tree-nav](tree-nav.md) | Tree cursor `j` / `k`, `Enter` focuses the right pane, `Esc` comes back, folds `h` / `l` / `z` | `wsctl` |
+| 1 | [tree-nav](tree-nav.md) | Tree cursor `j` / `k`, `Enter` focuses the right pane, `Esc` comes back, folds `h` / `l` / `z`, long names of one ticket cut with `…` and panned | `wsctl` |
 | 2 | [diff](diff.md) | A dirty file row shows its diff: staged and unstaged hunks, inline under 100 diff columns, split at 200 terminal columns, `w` ignore whitespace (saved across a restart), long markdown lines with wrap on (word breaks, one-row hunk header, whitespace marks) | `wsctl` |
 | 3 | [pane-split](pane-split.md) | The tree keeps a remembered column width: a wider terminal gives its extra columns to the right pane, a shrink clamps only the painted tree and a grow gives the columns back, `<` / `>` set the width, a wide launch stops at 80 columns | `wsctl` |
 | 4 | [search](search.md) | `/` search: `/merger` Enter (demo clip 02), `/auth` Enter `n` wraps (clips 04, 14), no match and `Esc` clears (clip 12) | `wsctl` |

@@ -337,9 +337,7 @@ impl DesktopSession {
                 return row;
             }
             if start.elapsed() >= timeout {
-                panic!(
-                    "timeout waiting for clipped long path on a tree row (no {TREE_HSCROLL_TAIL}):\n{screen}"
-                );
+                panic!("timeout waiting for clipped long path on a tree row:\n{screen}");
             }
             thread::sleep(Duration::from_millis(25));
         }

@@ -41,6 +41,7 @@ use super::super::event_pump::overlay_blocks_background_ticks;
 use super::super::explorer::{ExplorerEntry, ExplorerRow, ExplorerStatus};
 use super::super::gates::{ListFocusTarget, FOCUS_A_FILE_TO_MARK_REVIEWED};
 use super::super::icons::IconKind;
+use super::super::label_cut::SegPart;
 use super::super::popover::IconTarget;
 use super::super::search::{
     apply_pan, explorer_row_match_indices, list_row_pan_max, step_from_anchor, SearchPane,
@@ -2197,6 +2198,7 @@ fn explorer_row_segments(row: &ExplorerRow, status: &ExplorerStatus, ascii: bool
         bold: false,
         dim: false,
         icon: None,
+        part: SegPart::default(),
     };
     let segs = if row.is_dir {
         let mut segs = dir_name_segments(&row.name, ascii);
@@ -2217,7 +2219,10 @@ fn explorer_row_segments(row: &ExplorerRow, status: &ExplorerStatus, ascii: bool
         NodeSegments {
             segments: vec![
                 file_type_seg(&row.rel, ascii),
-                plain(&row.name, SegRole::File),
+                TextSeg {
+                    part: SegPart::FileName,
+                    ..plain(&row.name, SegRole::File)
+                },
             ],
             trailing: Vec::new(),
         }

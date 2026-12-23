@@ -1229,6 +1229,143 @@ fn list_shift_keys_and_hwheel_pan_on_every_registry_list_surface() {
     }
 }
 
+/// Every list of file rows cuts a name wider than its row the same way,
+/// in both looks: `…` in the middle, with the start of the name, its
+/// unique end, and its extension on screen. Panned to its end, the row
+/// shows the end with no mark.
+#[test]
+fn list_cuts_long_names_in_the_middle_on_every_registry_surface() {
+    let supported = crate::parity_registry::supported_surface_looks("file-lists", "name-cut");
+    let surfaces: Vec<&ListBarSurface> = LIST_BAR_SURFACES
+        .iter()
+        .filter(|surface| supported.iter().any(|(id, _)| id == surface.id))
+        .collect();
+    assert_eq!(
+        supported.len(),
+        surfaces.len() * PANE_LOOKS.len(),
+        "docs/parity.md `file-lists` / `name-cut`: a surface this test does not drive: {supported:?}"
+    );
+    assert_eq!(surfaces.len(), 6);
+    for surface in surfaces {
+        for (look, background) in PANE_LOOKS {
+            let case = format!("{} {look}", surface.id);
+            let mut state = (surface.open)();
+            state.background = background;
+            state.focus = surface.pane;
+            let mut terminal = Terminal::new(TestBackend::new(91, 30)).unwrap();
+            let names = |state: &AppState, terminal: &Terminal<TestBackend>| -> Vec<String> {
+                let vbar = list_vbar(state, surface.vbar);
+                let left = match surface.pane {
+                    FocusPane::Left => state.layout.tree_x,
+                    FocusPane::Right => state.layout.right_x,
+                };
+                (vbar.y..vbar.y + vbar.height)
+                    .map(|y| buffer_row(terminal, y, left, vbar.x.expect("a long list")))
+                    .flat_map(|row| {
+                        row.split_whitespace()
+                            .filter(|word| word.ends_with(".txt") || word.contains("xx"))
+                            .map(str::to_string)
+                            .collect::<Vec<_>>()
+                    })
+                    .collect()
+            };
+            draw_state(&mut terminal, &mut state);
+            let shown = names(&state, &terminal);
+            assert!(shown.len() > 10, "{case}: {shown:?}");
+            for name in &shown {
+                let (start, end) = name
+                    .split_once('…')
+                    .unwrap_or_else(|| panic!("{case}: cut without a mark: {name}"));
+                let id = &start["bar-".len()..][..2];
+                assert!(start.starts_with(&format!("bar-{id}-x")), "{case}: {name}");
+                assert!(end.ends_with(&format!("x-T{id}.txt")), "{case}: {name}");
+            }
+
+            for _ in 0..300 {
+                state.dispatch(Action::PanDiff(1));
+            }
+            draw_state(&mut terminal, &mut state);
+            let panned = names(&state, &terminal);
+            assert!(
+                panned
+                    .iter()
+                    .any(|name| name.starts_with('x') && name.ends_with(".txt")),
+                "{case}: the pan reaches the end of the name: {panned:?}"
+            );
+        }
+    }
+}
+
+/// At 91 terminal columns the tree tells two worktrees of one ticket
+/// apart, whether their branches differ at the end or in the middle, and
+/// the marks stay. The pan shows the whole branch, and `/` finds text the
+/// cut hides.
+#[test]
+fn tree_at_91_columns_tells_worktrees_of_one_ticket_apart() {
+    let worktree = |folder: &str, branch: &str| {
+        let mut wt = repo(&format!("app/.worktrees/{folder}"), true);
+        wt.checkout_kind = CheckoutKind::Linked;
+        wt.primary_repo = Some("app".into());
+        wt.branch = branch.into();
+        wt.sync_status = SyncStatus::Ahead;
+        wt.sync_note = "ahead by 2".into();
+        wt
+    };
+    let repos = [
+        repo("app", true),
+        worktree("csv", "feature/ABC-123-monthly-invoice-export-as-csv"),
+        worktree("pdf", "feature/ABC-123-monthly-invoice-export-as-pdf"),
+        worktree("in", "feature/ABC-123-monthly-invoice-import-as-pdf"),
+    ];
+    for (look, background) in PANE_LOOKS {
+        let mut state = app_state_ascii(&repos, true);
+        state.background = background;
+        let mut terminal = Terminal::new(TestBackend::new(91, 30)).unwrap();
+        draw_state(&mut terminal, &mut state);
+        let row = |state: &AppState, terminal: &Terminal<TestBackend>, folder: &str| {
+            tree_row_text(
+                terminal,
+                state,
+                &format!("checkout:app/.worktrees/{folder}"),
+            )
+        };
+        let shown = ["csv", "pdf", "in"].map(|folder| row(&state, &terminal, folder));
+        for (text, name) in shown.iter().zip([
+            " ABC-123-mo…rt-as-csv ",
+            " ABC-123-mo…exp…s-pdf ",
+            " ABC-123-mo…impo…-pdf ",
+        ]) {
+            assert!(text.contains(name), "{look}: {shown:#?}");
+            assert!(text.trim_end().ends_with("^2 1"), "{look}: {shown:#?}");
+        }
+
+        state.search_target = SearchPane::Tree;
+        state.search_query = "monthly-invoice-import".into();
+        draw_state(&mut terminal, &mut state);
+        let pill = state.theme.pills().filter.bg;
+        let lit = |folder: &str| {
+            let id = format!("checkout:app/.worktrees/{folder}");
+            let index = state.painted_tree_rows().iter().position(|r| r.id == id);
+            let y = state.layout.tree_y + u16::try_from(index.expect("the row")).unwrap();
+            terminal.backend().buffer()[(state.layout.tree_x + 8, y)].bg == pill
+        };
+        assert!(
+            lit("in") && !lit("csv"),
+            "{look}: the hidden match lights its row"
+        );
+
+        state.focus = FocusPane::Left;
+        state.dispatch(Action::PanDiff(2));
+        draw_state(&mut terminal, &mut state);
+        let text = row(&state, &terminal, "csv");
+        assert!(text.contains("feature/ABC-123-"), "{look}: {text}");
+        state.dispatch(Action::PanDiff(100));
+        draw_state(&mut terminal, &mut state);
+        let text = row(&state, &terminal, "csv");
+        assert!(text.contains("export-as-csv ^2 1"), "{look}: {text}");
+    }
+}
+
 /// The `horizontal-pan` tree surfaces and the [`LIST_BAR_SURFACES`]
 /// index of the fixture that opens each.
 const TREE_HWHEEL_SURFACES: [(&str, usize); 2] = [("tree", 0), ("explorer-tree", 5)];
@@ -9425,6 +9562,7 @@ fn selected_tree_row_keeps_flash_bg() {
             bold: false,
             dim: false,
             icon: None,
+            part: SegPart::default(),
         }],
         trailing: Vec::new(),
     };
@@ -9479,6 +9617,7 @@ fn flash_background_keeps_status_foreground() {
             bold: false,
             dim: false,
             icon: None,
+            part: SegPart::default(),
         }],
         trailing: Vec::new(),
     };
@@ -9604,16 +9743,15 @@ fn narrow_workspace_root_row_shortens_summary_before_the_name() {
             "width {width}:\n{text}"
         );
     }
-    // Narrower than the name: the name clips, no summary competes.
+    // Narrower than the name: the name is cut, no summary competes.
     let text = paint_row(&row, name_end - 4, 0);
     assert!(!text.contains('5'), "{text}");
-    assert!(text.contains("demo-work"), "{text}");
+    assert!(text.contains("demo-…pace"), "{text}");
 }
 
 #[test]
 fn narrow_repo_row_clips_name_and_keeps_kind_and_status_icons() {
     const NAME: &str = "services/very-long-repo-name-that-must-clip";
-    const TAIL: &str = "must-clip";
     let mut snap = repo(NAME, true);
     snap.sync_status = SyncStatus::Ahead;
     snap.sync_note = "ahead by 2".into();
@@ -9640,12 +9778,8 @@ fn narrow_repo_row_clips_name_and_keeps_kind_and_status_icons() {
     let kind = text.find('@').expect("repo glyph on the narrow row");
     let status = text.find('^').expect("ahead mark on the narrow row");
     assert!(
-        !text.contains(TAIL),
-        "narrow pane may clip the name tail:\n{text}"
-    );
-    assert!(
-        text.contains("very-long") || text.contains("services"),
-        "clipped prefix should remain:\n{text}"
+        text.contains(" service…t-clip "),
+        "a cut name keeps its start and its end:\n{text}"
     );
     assert!(
         kind < status,
@@ -9699,8 +9833,8 @@ fn narrow_linked_checkout_row_keeps_leading_worktree_and_trailing_status() {
     let text = paint_row(row, 26, 0);
     let kind = text.find('L').expect("worktree glyph on the narrow row");
     let name = text
-        .find("feature")
-        .expect("clipped worktree name on the narrow row");
+        .find("very-…name")
+        .expect("cut worktree name on the narrow row");
     let status = text.find('^').expect("ahead mark on the narrow row");
     assert!(
         kind < name,
@@ -9709,10 +9843,6 @@ fn narrow_linked_checkout_row_keeps_leading_worktree_and_trailing_status() {
     assert!(
         kind < status,
         "leading kind icon stays left of trailing status:\n{text}"
-    );
-    assert!(
-        !text.contains("branch-name"),
-        "narrow pane may clip the branch tail:\n{text}"
     );
     let panned = paint_row(row, 26, 18);
     assert!(
@@ -9934,6 +10064,7 @@ fn left_cut_wide_glyph_leaves_a_space_and_keeps_the_right_edge() {
             bold: false,
             dim: false,
             icon: None,
+            part: SegPart::default(),
         }],
         trailing: vec![TextSeg {
             text: "界1".into(),
@@ -9942,6 +10073,7 @@ fn left_cut_wide_glyph_leaves_a_space_and_keeps_the_right_edge() {
             bold: false,
             dim: false,
             icon: Some(IconKind::ChangeCount),
+            part: SegPart::default(),
         }],
     };
     let palette = crate::tui::theme::ThemeId::TokyoNight.palette();
@@ -10102,6 +10234,7 @@ fn search_match_text_contrasts_with_search_bg_in_every_theme() {
                 bold: false,
                 dim: true,
                 icon: None,
+                part: SegPart::default(),
             }],
             trailing: Vec::new(),
         };
@@ -13905,12 +14038,11 @@ fn sparkline_off_paints_no_bars_and_gives_the_label_room() {
         let at = text.rfind(marks.as_str()).expect("marks on the row");
         text[..at].chars().count()
     };
-    // Longest prefix of the repo name the row shows.
+    // Columns of the repo name the row shows, its cut mark included.
     let shown = |text: &str| -> usize {
-        (1..=name.len())
-            .rev()
-            .find(|&len| text.contains(&name[..len]))
-            .unwrap_or(0)
+        text.split(' ')
+            .find(|word| word.starts_with("a-long"))
+            .map_or(0, visible_width)
     };
     let off = tree_row_text(&terminal, &state, &row.id);
     assert!(
@@ -18662,6 +18794,7 @@ fn trailing_spans_join_for_pr_marks_only() {
         bold: false,
         dim: false,
         icon,
+        part: SegPart::default(),
     };
     let spans = |kind: IconKind| {
         let segs = NodeSegments {

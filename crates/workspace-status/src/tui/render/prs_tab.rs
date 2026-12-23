@@ -250,6 +250,7 @@ fn seg(text: impl Into<String>, role: SegRole) -> TextSeg {
         bold: false,
         dim: false,
         icon: None,
+        part: SegPart::default(),
     }
 }
 

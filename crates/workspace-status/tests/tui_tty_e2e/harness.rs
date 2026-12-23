@@ -1366,9 +1366,7 @@ impl PtySession {
                 return row;
             }
             if start.elapsed() >= timeout {
-                panic!(
-                    "timeout waiting for clipped long path on a tree row (no {TREE_HSCROLL_TAIL}):\n{screen}"
-                );
+                panic!("timeout waiting for clipped long path on a tree row:\n{screen}");
             }
             thread::sleep(Duration::from_millis(25));
         }
@@ -1794,7 +1792,7 @@ pub fn tree_row_containing(screen: &str, needle: &str) -> Option<u16> {
     None
 }
 
-/// Clipped long-path row on the same frame: prefix visible, tail not.
+/// Clipped long-path row on the same frame: prefix and `…` visible.
 ///
 /// `None` if the prefix is missing, already panned, or there is no tree
 /// row to aim the wheel at. Callers wait on this instead of a bare expect

@@ -96,3 +96,33 @@ $WS wait 'session\.ts'
 Expect: `h` on the `Changes` → `src` folder turns `v / src` into `> / src` and hides `auth.ts` and `login.ts`; `l` shows them again. `gg` (a chord: two keys in one write) jumps to the `# workspace` row. `z` on `app` folds the whole checkout (`> app`, no `session.ts` on screen), and the next `z` opens it. The two `z` presses are more than 400 ms apart: a second `z` inside that window is the `zz` chord (fold the subtree), not a second fold toggle.
 
 **PASS:** every `wait` is ok and both `grep` lines match: the folded rows are on captured screens.
+
+## TN4 Long names of one ticket stay tellable apart
+
+Two worktrees with long branch names of one ticket, at 91 terminal columns (a 36-column tree):
+
+```bash
+WS=.agents/skills/ws-verify/scripts/wsctl
+ROOT="${WS_VERIFY_ROOT:-${TMPDIR:-/tmp}/ws-verify}"
+mkdir -p "$ROOT"
+FIX="$(mktemp -d "$ROOT/tree-nav.XXXXXX")/workspace"
+scripts/seed-demo-workspace.sh "$FIX" >/dev/null 2>&1
+for kind in export import; do
+  git -C "$FIX/app" worktree add -q -b "feature/ABC-123-monthly-invoice-$kind-for-accounts" \
+    "$FIX/app/.worktrees/$kind" main
+done
+$WS start --workspace "$FIX" --size 91x40
+trap '$WS stop' EXIT
+$WS wait 'ABC-123.*exp.*…'
+$WS wait 'ABC-123.*imp.*…'
+$WS snap --name tn4-cut --raw | grep -E 'L ABC-123.*…'
+$WS key S-Right S-Right
+$WS wait 'feature/ABC-123-'
+$WS snap --name tn4-pan --raw | grep -E 'feature/ABC-123-.*…'
+$WS key S-Left S-Left
+$WS wait 'L ABC-123.*…'
+```
+
+Expect on `tn4-cut`: the two rows start with `ABC-123`, have no `feature/`, show `…`, and read different from each other (`exp` in one, `imp` in the other). Their merge mark stays at the right edge. On `tn4-pan` the same rows show the branch from `feature/` on.
+
+**PASS:** every `wait` is ok, `tn4-cut` holds two different `ABC-123` rows, and `tn4-pan` shows the prefix.
