@@ -504,7 +504,7 @@ pub async fn run(
     LoopExit { result, unsaved }
 }
 
-/// Longest time quit waits for the viewed and comment saves
+/// Longest time quit waits for the store saves
 /// ([`flush_store_saves`]). A save is a lock, a read, and a small write;
 /// this only bounds a lock another process holds for ever.
 const STORE_FLUSH_GRACE: Duration = Duration::from_secs(2);
@@ -670,7 +670,8 @@ async fn next_watch_message(watch: &mut Option<WatchMessages>) -> WatchMessage {
     }
 }
 
-/// Finish the viewed and comment saves at quit, within `grace`.
+/// Finish the store saves (viewed marks, comments, the tree's share) at
+/// quit, within `grace`.
 ///
 /// The loop no longer spawns jobs, and the runtime shutdown that follows
 /// waits only a short grace for running workers, so a save asked for just
@@ -907,8 +908,9 @@ fn handle_input(ctx: &mut LoopCtx<'_>, msg: InputMsg) {
 /// CSI-u with REPORT_EVENT_TYPES sends a Release after every Press. Do not
 /// dispatch it: `dispatch` would clear `GPending`. CSI-u without event
 /// types sends that release as another Press. Drop a protocol same-key
-/// Press only inside the echo window so `gt` / `gT` stay tab actions and a
-/// later typeless `g` still completes `gg`. A raw-byte second `g` is a new
+/// Press only inside the echo window so `gt` / `gT` stay tab actions, one
+/// `q` tap does not go back twice or quit, and a later typeless `g` or `q`
+/// still completes `gg` or `q q`. A raw-byte second `g` or `q` is a new
 /// tap. Pending expiry clears a stale arming `g`.
 pub(crate) fn decode_input(
     state: &mut AppState,
@@ -921,7 +923,31 @@ pub(crate) fn decode_input(
     if drop_g_chord_echo_at(&mut state.g_chord_echo, input_mode, event, origin, read_at) {
         return None;
     }
-    Some(map_event(state, event))
+    let action = map_event(state, event);
+    if ends_q_quit_arm(event, &action) {
+        state.end_q_quit_arm();
+    }
+    Some(action)
+}
+
+/// True when `event` is another key (or a click or the wheel) than the one
+/// that answers `press q again to quit`, bound or not.
+///
+/// `q` and Ctrl-C answer it. A key release, a key repeat, a bare modifier
+/// key, and pointer motion are not a new key.
+fn ends_q_quit_arm(event: &crossterm::event::Event, action: &Action) -> bool {
+    use crossterm::event::{Event, KeyCode, KeyEventKind, MouseEventKind};
+    let pressed = match event {
+        Event::Key(key) => {
+            key.kind == KeyEventKind::Press && !matches!(key.code, KeyCode::Modifier(_))
+        }
+        Event::Mouse(mouse) => !matches!(
+            mouse.kind,
+            MouseEventKind::Up(_) | MouseEventKind::Drag(_) | MouseEventKind::Moved
+        ),
+        _ => false,
+    };
+    pressed && !matches!(action, Action::BackOrQuit | Action::CtrlC)
 }
 
 fn dispatch_input(
@@ -952,24 +978,10 @@ fn dispatch_input(
         ctx.state.cancel_scroll_glide();
     }
     if ctx.interp.busy_for_writes() {
-        let inner_action = match action {
-            Action::QuickOpenSubmit => ctx
-                .state
-                .command_palette()
-                .and_then(|palette| palette.selected_action()),
-            Action::PopoverRun => ctx.state.popover_run_action(),
-            Action::Release => ctx.state.popover_release_action(),
-            // `Y` only keeps the push box open, so Handle is safe for it too.
-            Action::ConfirmYes | Action::ConfirmYesClean
-                if matches!(ctx.state.confirm, Some(PendingConfirm::Push { .. })) =>
-            {
-                Some(Action::Push)
-            }
-            _ => None,
-        };
+        let inner_action = busy_inner_action(ctx.state, &action);
         match classify_busy_dispatch(&action, inner_action.as_ref()) {
             BusyAction::Quit => {
-                // `q` mid-write arms the same press-again window as Ctrl-C.
+                // A quit mid-write arms the same press-again window as Ctrl-C.
                 if matches!(ctx.state.quit_while_busy(read_at), Effect::Quit) {
                     ctx.quit = true;
                 }
@@ -1022,6 +1034,27 @@ fn dispatch_input(
         ctx.presenter.mark();
     }
     ctx.presenter.mark();
+}
+
+/// The action that `action` runs from `state`, for the busy check
+/// ([`classify_busy_dispatch`]). `None` when it runs nothing but itself.
+fn busy_inner_action(state: &AppState, action: &Action) -> Option<Action> {
+    match action {
+        Action::QuickOpenSubmit => state
+            .command_palette()
+            .and_then(|palette| palette.selected_action()),
+        Action::PopoverRun => state.popover_run_action(),
+        // `q` that goes back or closes a tab runs during a write.
+        Action::BackOrQuit if state.q_quits() => Some(Action::Quit),
+        Action::Release => state.popover_release_action(),
+        // `Y` only keeps the push box open, so Handle is safe for it too.
+        Action::ConfirmYes | Action::ConfirmYesClean
+            if matches!(state.confirm, Some(PendingConfirm::Push { .. })) =>
+        {
+            Some(Action::Push)
+        }
+        _ => None,
+    }
 }
 
 /// Pointer update for buttonless motion, or `None` for any other input.
@@ -1217,7 +1250,25 @@ fn launch_diff(ctx: &mut LoopCtx<'_>, launch: DiffLaunch) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::{app_state, repo};
     use crossterm::event::{Event, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
+    /// During a git write `q` asks to quit only at the root of the Workspace
+    /// tab. Elsewhere it goes back or closes the tab at once.
+    #[test]
+    fn q_during_a_git_write_asks_only_where_it_quits() {
+        let mut state = app_state(&[repo("app", true)]);
+        let classify = |state: &AppState| {
+            let action = Action::BackOrQuit;
+            classify_busy_dispatch(&action, busy_inner_action(state, &action).as_ref())
+        };
+        assert_eq!(classify(&state), BusyAction::Quit);
+        state.dispatch(Action::FocusRight);
+        assert_eq!(classify(&state), BusyAction::Handle);
+        state.dispatch(Action::BackOrQuit);
+        state.dispatch(Action::OpenPrsTab);
+        assert_eq!(classify(&state), BusyAction::Handle);
+    }
 
     /// A full input channel does not stop the input thread from acking
     /// Pause, so the loop thread pauses before an editor without a hang.
@@ -1484,6 +1535,7 @@ mod tests {
         use crate::tui::comments::{load_comment_store, CommentKey};
         use crate::tui::store_save::UnsavedReason;
         use crate::tui::tree::NodeKind;
+        use crate::tui::ui_state_store::load_tree_share;
         use crate::tui::viewed::workspace_store_id;
         use crossterm::event::{KeyCode, KeyEvent};
         use std::path::PathBuf;
@@ -1583,6 +1635,33 @@ mod tests {
             assert_eq!(unsaved, Vec::new());
             assert_eq!(stored_bodies(&state), vec!["before-quit".to_string()]);
             assert_eq!(state.status, "comment saved");
+            let _ = std::fs::remove_dir_all(root);
+        }
+
+        /// `>` and then `q` in the same input batch: quit saves the share
+        /// the loop never got to.
+        #[test]
+        fn quit_saves_a_tree_share_whose_save_never_started() {
+            let (root, mut state, opts) = workspace("ws-quit-flush-share");
+            state.ui_store_path = root.join("state/ui-state.json");
+            state.layout.term_cols = 200;
+            let mut interp = Interpreter::with_fetch_cap(4);
+            let effect = state.dispatch(Action::ResizeTree(1));
+            interp.schedule(&mut state, &opts, effect, &Action::ResizeTree(1));
+            assert!(!state.ui_store_path.exists(), "the save waits for a worker");
+            let mut join = JobJoinSet::new();
+            let unsaved = runtime().block_on(flush_store_saves(
+                &mut interp,
+                &mut state,
+                &opts,
+                &mut join,
+                Duration::from_secs(10),
+            ));
+            assert_eq!(unsaved, Vec::new());
+            assert_eq!(
+                load_tree_share(&state.ui_store_path, &workspace_store_id(&state.cwd)),
+                Some(0.45)
+            );
             let _ = std::fs::remove_dir_all(root);
         }
 

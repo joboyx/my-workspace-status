@@ -177,8 +177,9 @@ pub(crate) use chips;
 
 /// `t`: flat list or tree.
 pub const FLAT_OR_TREE: KeyBinding = bind("t", Action::ToggleTreeMode);
-/// `q`: quit (normal mode and highlight).
-pub const QUIT: KeyBinding = bind("q", Action::Quit);
+/// `q`: back, close the tab, or quit when pressed twice at the root (normal
+/// mode and highlight).
+pub const BACK_OR_QUIT: KeyBinding = bind("q", Action::BackOrQuit);
 /// `?`: keymap help (normal mode and highlight).
 pub const KEYMAP_HELP: KeyBinding = bind("?", Action::ToggleHelp);
 /// `.`: show or hide hidden repos.
@@ -229,6 +230,8 @@ pub const INLINE_OR_SPLIT: KeyBinding = bind("i", Action::ToggleDiffMode);
 pub const NARROW_TREE: KeyBinding = bind("<", Action::ResizeTree(-1));
 /// `>`: widen the tree pane.
 pub const WIDEN_TREE: KeyBinding = bind(">", Action::ResizeTree(1));
+/// `|`: the focused pane at full width, or the split again.
+pub const FULL_WIDTH_PANE: KeyBinding = bind("|", Action::ToggleFullWidthPane);
 /// `\`: wrap or unwrap the diff.
 pub const WRAP_DIFF: KeyBinding = bind("\\", Action::ToggleDiffWrap);
 /// `w`: ignore or show whitespace changes in the diff.
@@ -292,7 +295,7 @@ pub const NAV_BACK: KeyBinding = bind("Esc", Action::NavEsc);
 /// Normal-mode plain keys with one fixed action, after the modifier guard.
 pub const NORMAL_KEYS: &[KeyBinding] = &[
     FLAT_OR_TREE,
-    QUIT,
+    BACK_OR_QUIT,
     KEYMAP_HELP,
     SHOW_HIDDEN,
     FOCUS_THIS_FEATURE,
@@ -318,6 +321,7 @@ pub const NORMAL_KEYS: &[KeyBinding] = &[
     INLINE_OR_SPLIT,
     NARROW_TREE,
     WIDEN_TREE,
+    FULL_WIDTH_PANE,
     WRAP_DIFF,
     IGNORE_WHITESPACE,
     EXPAND_COMMIT_MESSAGE,
@@ -449,7 +453,7 @@ pub const HIGHLIGHT_CTRL_KEYS: &[KeyBinding] = &[HALF_PAGE_UP, HALF_PAGE_DOWN];
 /// Highlight plain keys with one fixed action, after the modifier guard.
 pub const HIGHLIGHT_KEYS: &[KeyBinding] = &[
     KEYMAP_HELP,
-    QUIT,
+    BACK_OR_QUIT,
     TOGGLE_MOUSE,
     ARM_G_CHORD,
     GO_TO_BOTTOM,
@@ -486,6 +490,8 @@ pub const GO_TO_FILE: KeyBinding = bind("Ctrl-p", Action::ToggleQuickOpen(QuickO
 pub const GO_TO_FILE_F: KeyBinding = bind("F", Action::ToggleQuickOpen(QuickOpenEntry::Files));
 /// Ctrl-c: first press of the double Ctrl-c quit.
 pub const CTRL_C_EXIT: KeyBinding = bind("Ctrl-c", Action::CtrlC);
+/// `Ctrl-c Ctrl-c`: the double Ctrl-c quit, for the palette and the help.
+pub const CTRL_C_QUIT_CHIPS: &str = chips!(CTRL_C_EXIT.chip, CTRL_C_EXIT.chip);
 
 #[cfg(test)]
 mod tests {
@@ -1023,6 +1029,13 @@ mod tests {
                 Action::ResizeTree(1),
             ),
             (
+                "Full width pane",
+                "|",
+                Scope::NoHighlight,
+                Some((Normal, key(Char('|')))),
+                Action::ToggleFullWidthPane,
+            ),
+            (
                 "Ignore / show whitespace",
                 "w",
                 Scope::NoHighlight,
@@ -1134,13 +1147,7 @@ mod tests {
                 None,
                 Action::OpenDoctor,
             ),
-            (
-                "Quit",
-                "q",
-                Scope::Any,
-                Some((Normal, key(Char('q')))),
-                Action::Quit,
-            ),
+            ("Quit", "Ctrl-c Ctrl-c", Scope::Any, None, Action::Quit),
         ];
 
         // The `Theme: …` rows have their own test in `command_palette`.

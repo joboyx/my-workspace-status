@@ -313,6 +313,7 @@ impl AppState {
             | Action::GraphMerge) => self.dispatch_write(action),
             action @ (Action::FoldToggle
             | Action::Quit
+            | Action::BackOrQuit
             | Action::CtrlC
             | Action::ToggleHelp
             | Action::HelpScroll(_)
@@ -336,6 +337,7 @@ impl AppState {
             | Action::Release
             | Action::BackClick
             | Action::ResizeTree(_)
+            | Action::ToggleFullWidthPane
             | Action::ToggleDiffMode
             | Action::ToggleDiffWrap
             | Action::ToggleIgnoreWhitespace

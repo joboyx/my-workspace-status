@@ -44,12 +44,12 @@ $V capture "$RUN" tree-wide2
 WIDE=$(ls "$RUN"/evidence/*-tree-wide2.txt)
 fresh context github-review gitlab-ready -- --size 100x40 --fake-forge "$FORGE"   # stops the wide run first
 $V wait --regex "$RUN" 'feature/auth-refresh.* P($|[^[:alnum:]])'   # the app badge (in review) on either layout
-$V wait --regex "$RUN" 'services/api.* A($|[^[:alnum:]])'            # the api row clips its branch name when narrow
+$V wait --regex "$RUN" 'services/api.* A($|[^[:alnum:]])'            # the api row cuts its branch name when narrow
 $V capture "$RUN" tree-narrow
 NARROW=$(ls "$RUN"/evidence/*-tree-narrow.txt)
 ```
 
-Look at the tree part of the five rows that carry a badge (the first 64 columns of `tree-wide2`, the first 40 of `tree-narrow`). The `services/api` row names its branch only when there is room, so the rows are picked by branch or by `services/api`:
+Look at the tree part of the five rows that carry a badge (the first 64 columns of `tree-wide2`, the first 40 of `tree-narrow`). The `services/api` row shows its whole branch only when there is room, so the rows are picked by branch or by `services/api`:
 
 ```bash
 badge_rows() { # badge_rows <tree width> <capture>: the tree part of each badge row, trailing blanks cut

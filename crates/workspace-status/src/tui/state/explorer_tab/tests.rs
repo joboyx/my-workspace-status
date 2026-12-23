@@ -397,6 +397,77 @@ fn workspace_never_closes_and_close_activates_the_left_tab() {
     assert!(app.tabs.find_explorer("app").is_none());
 }
 
+/// With the tree at full width, a key that acts on the inner file moves the
+/// focus to the file pane, so the file it acts on shows. In the split the
+/// focus stays on the tree.
+#[test]
+fn inner_file_keys_from_a_full_width_tree_show_the_file_pane() {
+    for action in [
+        Action::CloseTab,
+        Action::NextFileTab,
+        Action::PreviousFileTab,
+        Action::ToggleReviewed,
+        Action::ExternalDiff,
+    ] {
+        for full_width in [true, false] {
+            // The active inner file is a changed one, for `space` and `E`.
+            let mut app = changed_inner_state();
+            app.open_loaded_inner_file("app", "notes.txt", &["alpha"]);
+            app.dispatch(Action::PreviousFileTab);
+            app.dispatch(Action::FocusLeft);
+            if full_width {
+                app.dispatch(Action::ToggleFullWidthPane);
+            }
+            let files = tab(&app).files.len();
+            app.dispatch(action.clone());
+            let want = if full_width {
+                FocusPane::Right
+            } else {
+                FocusPane::Left
+            };
+            assert_eq!(app.focus, want, "{action:?}, full width {full_width}");
+            if action == Action::CloseTab {
+                assert_eq!(tab(&app).files.len(), files - 1, "one press closes one");
+            }
+        }
+    }
+}
+
+/// Closing the last inner file from a full-width tree leaves the tree: there
+/// is no file pane to show. The next Ctrl-w closes the Explorer tab.
+#[test]
+fn closing_the_last_inner_file_keeps_the_full_width_tree() {
+    let mut app = state();
+    open_root(&mut app);
+    app.open_loaded_inner_file("app", "notes.txt", &["alpha"]);
+    app.dispatch(Action::FocusLeft);
+    app.dispatch(Action::ToggleFullWidthPane);
+    while !tab(&app).files.is_empty() {
+        app.dispatch(Action::CloseTab);
+    }
+    assert_eq!(app.full_width_pane(), Some(FocusPane::Left));
+    app.dispatch(Action::CloseTab);
+    assert!(!app.is_explorer_tab());
+}
+
+/// `[` / `]` with one open file has no other file to show, so a full-width
+/// tree stays.
+#[test]
+fn a_file_tab_step_with_one_file_keeps_the_full_width_tree() {
+    let mut app = state();
+    open_root(&mut app);
+    app.open_loaded_inner_file("app", "notes.txt", &["alpha"]);
+    while tab(&app).files.len() > 1 {
+        app.dispatch(Action::CloseTab);
+    }
+    app.dispatch(Action::FocusLeft);
+    app.dispatch(Action::ToggleFullWidthPane);
+    for step in [Action::NextFileTab, Action::PreviousFileTab] {
+        app.dispatch(step.clone());
+        assert_eq!(app.full_width_pane(), Some(FocusPane::Left), "{step:?}");
+    }
+}
+
 /// Palette reason of the first row that runs `action`.
 fn palette_reason(app: &AppState, action: Action) -> Option<String> {
     let command = PALETTE_COMMANDS
@@ -1051,6 +1122,7 @@ fn explorer_palette_enables_search_fold_and_resize_rows() {
         Action::FoldToggleSubtree,
         Action::ResizeTree(-1),
         Action::ResizeTree(1),
+        Action::ToggleFullWidthPane,
     ] {
         assert_eq!(reason(&app, action.clone()), None, "{action:?}");
     }

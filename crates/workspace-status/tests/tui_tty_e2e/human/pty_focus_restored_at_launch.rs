@@ -30,8 +30,7 @@ fn pty_focus_restored_at_launch() {
         "launch restores the saved ABC-123 focus: notice, chip, folded outside row",
         GIT_WAIT,
     );
-    tui.key('q');
-    tui.wait_exit(WAIT);
+    tui.quit_from_root(WAIT);
     assert_eq!(
         fs::read_to_string(&ui_store).unwrap(),
         body,

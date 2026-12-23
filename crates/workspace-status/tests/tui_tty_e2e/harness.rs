@@ -1366,9 +1366,7 @@ impl PtySession {
                 return row;
             }
             if start.elapsed() >= timeout {
-                panic!(
-                    "timeout waiting for clipped long path on a tree row (no {TREE_HSCROLL_TAIL}):\n{screen}"
-                );
+                panic!("timeout waiting for clipped long path on a tree row:\n{screen}");
             }
             thread::sleep(Duration::from_millis(25));
         }
@@ -1405,7 +1403,18 @@ impl PtySession {
         }
     }
 
-    /// Wait until the child process exits with status 0 (`q` / second Ctrl+C).
+    /// Quit with `q` twice in one write and wait for exit status 0. The
+    /// Workspace tab must be at its root (tree focused, no drill, no armed
+    /// search), where the first `q` asks and the second one quits. Both
+    /// arrive together (see [`Self::gg`]), so a slow machine cannot put the
+    /// second one after the 2 s window.
+    pub fn quit_from_root(&mut self, timeout: Duration) {
+        self.send_bytes(b"qq");
+        self.wait_exit(timeout);
+    }
+
+    /// Wait until the child process exits with status 0 (second `q` or
+    /// second Ctrl+C).
     pub fn wait_exit(&mut self, timeout: Duration) {
         self.wait_exit_without("", timeout);
     }
@@ -1794,7 +1803,7 @@ pub fn tree_row_containing(screen: &str, needle: &str) -> Option<u16> {
     None
 }
 
-/// Clipped long-path row on the same frame: prefix visible, tail not.
+/// Clipped long-path row on the same frame: prefix and `…` visible.
 ///
 /// `None` if the prefix is missing, already panned, or there is no tree
 /// row to aim the wheel at. Callers wait on this instead of a bare expect

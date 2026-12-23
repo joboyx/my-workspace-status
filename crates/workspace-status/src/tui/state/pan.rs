@@ -72,14 +72,17 @@ impl AppState {
     /// not steal the cursor. Graph / diff under the pointer pan even when
     /// the other pane holds keyboard focus. When a file diff has long lines,
     /// trackpad hscroll over the left pane pans that diff (the line the
-    /// operator is reading) instead of a short tree label. Click still
-    /// selects.
+    /// operator is reading) instead of a short tree label. A left pane at
+    /// full width pans itself: that diff is hidden. Click still selects.
     pub(crate) fn mouse_pan(&mut self, col: u16, delta: i32) {
         if col >= self.layout.right_x {
             self.pan_right_pane(delta);
         } else {
             // One row build decides and clamps the diff pan.
-            let max = self.shown_diff_pan_max();
+            let max = match self.full_width_pane() {
+                Some(_) => 0,
+                None => self.shown_diff_pan_max(),
+            };
             if max > 0 {
                 self.diff_col_offset = apply_pan(self.diff_col_offset, delta, max);
             } else {

@@ -35,6 +35,7 @@ mod help;
 mod hyperlink;
 mod icons;
 mod keys;
+mod label_cut;
 mod latest_only;
 mod line_blame;
 mod ops;

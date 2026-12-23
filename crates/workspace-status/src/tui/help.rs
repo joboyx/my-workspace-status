@@ -24,18 +24,19 @@
 use std::sync::LazyLock;
 
 use super::bindings::{
-    chips, BLAME_MENU, BRANCH_PICKER, CLEAR_GRAPH_FOCUS, CLOSE_TAB, COMMENT, COPY_COMMENTS,
-    COPY_ENTITY_REFERENCE, CTRL_C_EXIT, DEFAULT_BRANCH, EXPAND_COMMIT_MESSAGE, FETCH, FLAT_OR_TREE,
-    FOCUS_THIS_FEATURE, FOLD_FINISHED_PR_GROUPS, FOLD_ROW, FOLD_SUBTREE, FULL_FILE_CONTEXT,
-    GO_TO_BOTTOM, GO_TO_FILE, GO_TO_FILE_F, GO_TO_TOP, GRAPH_CREATE_BRANCH, GRAPH_FOCUS_BRANCHES,
-    GRAPH_MERGE, GRAPH_STASH_APPLY, GRAPH_STASH_DROP, GRAPH_STASH_POP, HALF_PAGE_DOWN,
-    HALF_PAGE_UP, HIGHLIGHT_LINES, ICON_POPOVER, IGNORE_WHITESPACE, INLINE_OR_SPLIT, KEYMAP_HELP,
-    LINE_BLAME, MARK_REVIEWED, MOVE_DOWN, MOVE_TO_END, MOVE_TO_START, MOVE_UP, NARROW_TREE,
-    NAV_BACK, NAV_ENTER, NEXT_FILE_TAB, NEXT_MATCH, NEXT_TAB, OPEN_IN_DIFF_TOOL, OPEN_IN_EDITOR,
-    OPEN_IN_EXPLORER, OPEN_PR, OPEN_PR_CI, OTHER_PANE, PAGE_DOWN, PAGE_UP, PAN_LEFT, PAN_RIGHT,
-    PREVIOUS_FILE_TAB, PREVIOUS_MATCH, PREVIOUS_TAB, PRS_TAB, PULL, PUSH, QUICK_OPEN_COMMANDS,
-    QUIT, REFRESH, REMOVE_WORKTREE, REVERT, SEARCH_IN_FILES, SEARCH_PANE, SHOW_HIDDEN, STAGE,
-    STASH_MENU, TOGGLE_MOUSE, UNSTAGE, VIEW_REMOTELY, WIDEN_TREE, WRAP_DIFF,
+    chips, BACK_OR_QUIT, BLAME_MENU, BRANCH_PICKER, CLEAR_GRAPH_FOCUS, CLOSE_TAB, COMMENT,
+    COPY_COMMENTS, COPY_ENTITY_REFERENCE, CTRL_C_QUIT_CHIPS, DEFAULT_BRANCH, EXPAND_COMMIT_MESSAGE,
+    FETCH, FLAT_OR_TREE, FOCUS_THIS_FEATURE, FOLD_FINISHED_PR_GROUPS, FOLD_ROW, FOLD_SUBTREE,
+    FULL_FILE_CONTEXT, FULL_WIDTH_PANE, GO_TO_BOTTOM, GO_TO_FILE, GO_TO_FILE_F, GO_TO_TOP,
+    GRAPH_CREATE_BRANCH, GRAPH_FOCUS_BRANCHES, GRAPH_MERGE, GRAPH_STASH_APPLY, GRAPH_STASH_DROP,
+    GRAPH_STASH_POP, HALF_PAGE_DOWN, HALF_PAGE_UP, HIGHLIGHT_LINES, ICON_POPOVER,
+    IGNORE_WHITESPACE, INLINE_OR_SPLIT, KEYMAP_HELP, LINE_BLAME, MARK_REVIEWED, MOVE_DOWN,
+    MOVE_TO_END, MOVE_TO_START, MOVE_UP, NARROW_TREE, NAV_BACK, NAV_ENTER, NEXT_FILE_TAB,
+    NEXT_MATCH, NEXT_TAB, OPEN_IN_DIFF_TOOL, OPEN_IN_EDITOR, OPEN_IN_EXPLORER, OPEN_PR, OPEN_PR_CI,
+    OTHER_PANE, PAGE_DOWN, PAGE_UP, PAN_LEFT, PAN_RIGHT, PREVIOUS_FILE_TAB, PREVIOUS_MATCH,
+    PREVIOUS_TAB, PRS_TAB, PULL, PUSH, QUICK_OPEN_COMMANDS, REFRESH, REMOVE_WORKTREE, REVERT,
+    SEARCH_IN_FILES, SEARCH_PANE, SHOW_HIDDEN, STAGE, STASH_MENU, TOGGLE_MOUSE, UNSTAGE,
+    VIEW_REMOTELY, WIDEN_TREE, WRAP_DIFF,
 };
 use super::icons::{IconGroup, IconSpec, ICON_CATALOG};
 
@@ -49,12 +50,16 @@ const PAGE_CHIPS: &str = chips!(PAGE_UP.chip, PAGE_DOWN.chip);
 const HALF_PAGE_CHIPS: &str = chips!(HALF_PAGE_UP.chip, HALF_PAGE_DOWN.chip);
 /// `: Ctrl-p F`: Quick Open commands and files.
 const QUICK_OPEN_CHIPS: &str = chips!(QUICK_OPEN_COMMANDS.chip, GO_TO_FILE.chip, GO_TO_FILE_F.chip);
-/// `Ctrl-c Ctrl-c`: the double Ctrl-c quit.
-const CTRL_C_QUIT_CHIPS: &str = chips!(CTRL_C_EXIT.chip, CTRL_C_EXIT.chip);
 /// `e E`: open in the editor / the diff tool.
 const OPEN_CHIPS: &str = chips!(OPEN_IN_EDITOR.chip, OPEN_IN_DIFF_TOOL.chip);
 /// `f p P d`: the remote and default-branch keys.
 const REMOTE_CHIPS: &str = chips!(FETCH.chip, PULL.chip, PUSH.chip, DEFAULT_BRANCH.chip);
+
+/// What `q` does on the Workspace tab. A compare tab shares the row, and its
+/// COMPARE column says that `q` closes the tab.
+const Q_QUIT_DESC: &str = "back · twice: quit";
+/// What `q` does on an Explorer tab and the PRs tab.
+const Q_CLOSE_DESC: &str = "back · close tab";
 
 /// One help row: key chips plus a short description.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,8 +220,8 @@ macro_rules! view_group {
                     desc: "other pane",
                 },
                 HelpEntry {
-                    keys: QUIT.chip,
-                    desc: "quit",
+                    keys: BACK_OR_QUIT.chip,
+                    desc: Q_QUIT_DESC,
                 },
                 HelpEntry {
                     keys: CTRL_C_QUIT_CHIPS,
@@ -239,11 +244,12 @@ const HELP_DASH_EXPLORER: HelpEntry = HelpEntry {
     desc: "Explorer tab",
 };
 
-/// `< >` on the Workspace and compare tabs (VIEW). The commit message
+/// `< > |` on every tab with a tree / right split (VIEW, and EXPLORER on an
+/// Explorer tab). One row, so the help keeps its height. The commit message
 /// height has no key: the palette rows set it.
 const HELP_PANE_SIZES: HelpEntry = HelpEntry {
-    keys: chips!(NARROW_TREE.chip, WIDEN_TREE.chip),
-    desc: "tree width",
+    keys: chips!(NARROW_TREE.chip, WIDEN_TREE.chip, FULL_WIDTH_PANE.chip),
+    desc: "tree width · full width",
 };
 
 /// `.` and `*` everywhere but the Explorer tab (VIEW): the two keys that
@@ -298,8 +304,8 @@ pub const HELP_EXPLORER_VIEW_GROUP: HelpGroup = HelpGroup {
             desc: "help",
         },
         HelpEntry {
-            keys: QUIT.chip,
-            desc: "quit",
+            keys: BACK_OR_QUIT.chip,
+            desc: Q_CLOSE_DESC,
         },
         HelpEntry {
             keys: CTRL_C_QUIT_CHIPS,
@@ -449,7 +455,7 @@ pub const HELP_COMPARE_GROUP: HelpGroup = HelpGroup {
         },
         HelpEntry {
             keys: super::render::TAB_CLOSE_GLYPH,
-            desc: "close tab (Ctrl-w or :)",
+            desc: "close tab (Ctrl-w, q or :)",
         },
         HelpEntry {
             keys: chips!(STAGE.chip, UNSTAGE.chip),
@@ -544,10 +550,7 @@ pub const HELP_EXPLORER_GROUP: HelpGroup = HelpGroup {
             keys: FOLD_SUBTREE.chip,
             desc: "toggle folder subtree",
         },
-        HelpEntry {
-            keys: chips!(NARROW_TREE.chip, WIDEN_TREE.chip),
-            desc: "tree width",
-        },
+        HELP_PANE_SIZES,
         HelpEntry {
             keys: chips!(LINE_BLAME.chip, BLAME_MENU.chip),
             desc: "line blame · blame menu (file pane)",
@@ -745,8 +748,8 @@ pub const HELP_PRS_VIEW_GROUP: HelpGroup = HelpGroup {
             desc: "help",
         },
         HelpEntry {
-            keys: QUIT.chip,
-            desc: "quit",
+            keys: BACK_OR_QUIT.chip,
+            desc: Q_CLOSE_DESC,
         },
         HelpEntry {
             keys: CTRL_C_QUIT_CHIPS,
@@ -1562,7 +1565,7 @@ mod tests {
         assert!(view_keys.contains(&"'"));
         assert!(!view_keys.contains(&"y '"));
         assert!(view_keys.contains(&"Esc"));
-        assert!(view_keys.contains(&"< >"));
+        assert!(view_keys.contains(&"< > |"));
         assert_eq!(
             HELP_GROUPS[2]
                 .entries
@@ -1821,7 +1824,7 @@ mod tests {
         assert_eq!(help_groups(HelpTab::Explorer)[1].title, "EXPLORER");
         assert_eq!(help_groups(HelpTab::Explorer)[0], HELP_TAB_MOVE_GROUP);
         assert_eq!(help_groups(HelpTab::Explorer)[2], HELP_EXPLORER_VIEW_GROUP);
-        // `-` is the parent folder here: no Workspace `-` row. `< >` is
+        // `-` is the parent folder here: no Workspace `-` row. `< > |` is
         // listed once, in EXPLORER, not as the shared VIEW row.
         for group in help_groups(HelpTab::Explorer) {
             for entry in group.entries {
@@ -1835,7 +1838,7 @@ mod tests {
             .flat_map(|g| g.entries.iter())
             .filter(|entry| entry.keys == HELP_PANE_SIZES.keys)
             .count();
-        assert_eq!(tree_width_rows, 1, "`< >` once, in EXPLORER");
+        assert_eq!(tree_width_rows, 1, "`< > |` once, in EXPLORER");
         let rows: Vec<String> = HELP_EXPLORER_GROUP
             .entries
             .iter()
@@ -1852,7 +1855,7 @@ mod tests {
             "Esc h file pane back to tree",
             "/ n N search tree rows",
             "zz toggle folder subtree",
-            "< > tree width",
+            "< > | tree width · full width",
             "B A line blame · blame menu",
             "; V y comment",
             "space mark changed file reviewed",
@@ -1990,7 +1993,7 @@ mod tests {
             "Ctrl-o",
             "space",
             "e E",
-            "close tab (Ctrl-w or :)",
+            "close tab (Ctrl-w, q or :)",
             "s u",
             "f p P d",
             "b c W",

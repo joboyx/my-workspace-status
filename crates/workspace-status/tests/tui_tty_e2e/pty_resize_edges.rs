@@ -316,7 +316,7 @@ fn pty_editor_suspend_resets_and_resume_restores_pointer_shape() {
 /// Motion onto the `_` rule writes `OSC 22 ; ns-resize ST` and lights the
 /// rule. Press, drag up 3 rows, release: the rule moves up 3, the crumb
 /// shows `msg lines 7`, the store holds `commitMessageLines` 7, and the
-/// config file bytes are unchanged. `q`, relaunch with the same store: the
+/// config file bytes are unchanged. Quit, relaunch with the same store: the
 /// footer shows 7 rows with no drag. A session-only drag, a config write,
 /// or a store that loses the value fails.
 #[test]
@@ -379,8 +379,9 @@ fn pty_commit_msg_rule_drag_saves_rows_and_relaunch_keeps_them() {
         BASELINE_USER_CONFIG,
         "a commit-message drag never writes the config file"
     );
-    first.key('q');
-    first.wait_exit(WAIT);
+    // `q` clears the search that found the repo, then goes back to the tree.
+    first.keys("qq");
+    first.quit_from_root(WAIT);
 
     // `first` stays bound: its Drop removes the fixture root.
     let mut restarted = PtySession::open_with_env(&workspace, &env);

@@ -134,6 +134,7 @@ pub fn highlight_focus_matches(kind: NodeKind, segments: &mut Vec<TextSeg>, focu
             dim: seg.dim && !matched,
             hex: if matched { None } else { seg.hex },
             icon: None,
+            part: seg.part.clone(),
         };
         let mut at = 0;
         for range in ranges {

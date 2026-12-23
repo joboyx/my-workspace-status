@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use super::drill::CommitFile;
+use super::label_cut::SegPart;
 use super::tree::{
     dir_name_segments, file_change_from_name_status, file_change_segments, segments_search_label,
     NodeSegments, SegRole, TextSeg,
@@ -260,6 +261,7 @@ fn commit_file_segments(node: &CommitFileNode, tree_mode: bool, ascii: bool) -> 
                     bold: false,
                     dim: false,
                     icon: None,
+                    part: SegPart::default(),
                 }],
                 trailing: Vec::new(),
             },

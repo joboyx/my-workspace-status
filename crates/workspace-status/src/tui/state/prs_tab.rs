@@ -541,6 +541,7 @@ impl AppState {
             | Action::ToggleDiffWrap
             | Action::ToggleIgnoreWhitespace
             | Action::ResizeTree(_)
+            | Action::ToggleFullWidthPane
             | Action::ToggleReviewed
             | Action::Edit
             | Action::ExternalDiff
@@ -593,7 +594,7 @@ impl AppState {
     }
 
     /// Keys the active PRs tab handles itself. `None` lets
-    /// [`Self::dispatch`] fall through to the shared router (quit, help,
+    /// [`Self::dispatch`] fall through to the shared router (`q`, help,
     /// theme, mouse, tabs, Ctrl-w, Quick Open, the popover, clicks, ticks).
     ///
     /// | Key | Action |
@@ -659,17 +660,9 @@ impl AppState {
             Action::FoldToggle | Action::FoldToggleSubtree => self.prs_toggle_fold(),
             Action::ToggleFinishedPrGroups => self.prs_toggle_finished(),
             Action::FocusLeft | Action::FocusRight => self.prs_toggle_detail(),
-            Action::NavEsc | Action::BackClick
-                if self.tabs.active_prs().is_some_and(|tab| tab.show_detail) =>
-            {
-                self.prs_toggle_detail()
-            }
+            Action::NavEsc | Action::BackClick => self.step_back().unwrap_or(Effect::None),
             Action::PopoverOpenFocused => self.prs_pin_focused(),
-            Action::PanDiff(_)
-            | Action::FoldOpen
-            | Action::FoldClose
-            | Action::NavEsc
-            | Action::BackClick => Effect::None,
+            Action::PanDiff(_) | Action::FoldOpen | Action::FoldClose => Effect::None,
             _ => return None,
         };
         Some(effect)
@@ -719,7 +712,7 @@ impl AppState {
     /// True when the detail pane is the one pane shown (the narrow
     /// layout after `Tab`): the move keys then scroll it. The wide layout
     /// keeps the keys on the list.
-    fn prs_detail_focused(&self) -> bool {
+    pub(super) fn prs_detail_focused(&self) -> bool {
         self.prs_narrow() && self.tabs.active_prs().is_some_and(|tab| tab.show_detail)
     }
 
@@ -926,7 +919,7 @@ impl AppState {
 
     /// `Tab`, and Esc on the detail: in the narrow layout, show the detail
     /// instead of the list, or the list again. The wide layout shows both.
-    fn prs_toggle_detail(&mut self) -> Effect {
+    pub(super) fn prs_toggle_detail(&mut self) -> Effect {
         let narrow = self.prs_narrow();
         if let Some(tab) = self.tabs.active_prs_mut() {
             tab.show_detail = narrow && !tab.show_detail;

@@ -35,8 +35,8 @@ fn idle_tree_before_ctrl_c(screen: &str) -> bool {
 /// Encoding: CSI-u Control+c (`CSI 99 ; 5 : 1 u` press, `: 3` release)
 /// for both presses, sent in one write. The live loop requested
 /// `REPORT_ALL_KEYS_AS_ESCAPE_CODES` plus event types. C0 `\x03`
-/// (`PtySession::ctrl`) is a different path. `q` is help `quit`, not
-/// this chord.
+/// (`PtySession::ctrl`) is a different path. `q` has its own test
+/// (`pty_double_q_quits_at_the_root`).
 ///
 /// Documented result: the second press within 2 s of the first (by
 /// arrival) exits with status 0. Fail if the second press is a no-op, if

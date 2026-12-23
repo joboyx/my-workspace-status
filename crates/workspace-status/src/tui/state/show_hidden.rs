@@ -10,6 +10,7 @@
 use std::time::Instant;
 
 use super::super::action::Effect;
+use super::super::search::SearchPane;
 use super::super::status::StatusMessage;
 use super::super::ui_state_store::{load_show_hidden, save_show_hidden};
 use super::super::viewed::workspace_store_id;
@@ -28,6 +29,7 @@ impl AppState {
     /// keeps the flip and says so on the status line, like the whitespace
     /// toggle.
     pub(super) fn toggle_show_hidden(&mut self) -> Effect {
+        self.show_at_full_width(SearchPane::Tree);
         self.show_hidden = !self.show_hidden;
         self.snapshot.show_hidden = self.show_hidden;
         self.rebuild_rows();

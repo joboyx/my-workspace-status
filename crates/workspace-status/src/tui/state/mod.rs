@@ -1,5 +1,6 @@
 //! TUI state and Action dispatch.
 
+mod back;
 mod diff_reload;
 mod dispatch;
 mod dispatch_drill;
@@ -16,6 +17,7 @@ mod go_to_line;
 mod line_blame;
 mod outage;
 mod pan;
+mod pane_split;
 mod popover;
 mod prs_tab;
 mod pull_request;
@@ -122,10 +124,9 @@ use super::search_files::{SearchFilesState, SearchZone};
 use super::selection::TextSelection;
 use super::split::{
     diff_paint_width, diff_pane_mode, diff_split_fraction_from_col, graph_scroll_max,
-    hcol_from_col, hcol_from_delta, hit_split, launch_tree_width, list_hbar_rows, pane_widths,
-    step_tree_width, tree_width_from_col, vscroll_from_delta, vscroll_from_row, DiffMode,
-    HScrollbar, HScrollbarLayout, ResizeEdge, SplitDrag, SplitHit, SplitLayout, VScrollbar,
-    VScrollbarLayout, DIFF_SPLIT_FRACTION, NARROW_SXS,
+    hcol_from_col, hcol_from_delta, hit_split, list_hbar_rows, vscroll_from_delta,
+    vscroll_from_row, DiffMode, HScrollbar, HScrollbarLayout, ResizeEdge, SplitDrag, SplitHit,
+    SplitLayout, VScrollbar, VScrollbarLayout, DIFF_SPLIT_FRACTION, NARROW_SXS,
 };
 use super::stash::{
     checkout_path, resolve_stash_menu_key, row_is_hidden, stash_dirty_for_row,
@@ -310,6 +311,8 @@ pub struct LayoutHit {
     /// Terminal height in rows at the last paint (the whole frame).
     pub term_rows: u16,
     pub pane_height: u16,
+    /// Outer left-pane width; `0` while one pane has the full width, so
+    /// the divider band hits nothing.
     pub outer_tree_width: u16,
     pub diff_pane_width: u16,
     /// Right-pane content height: the rows under the pane's title (the top
@@ -1008,10 +1011,11 @@ struct FileSearchMemo {
 /// Interactive session state. Dispatch runs no git: that work is the
 /// returned [`Effect`].
 ///
-/// Status results and the viewed / comment stores do no file I/O here
-/// either: the facts of dirty worktree files come in with each status
-/// result ([`Self::set_file_facts`]), and a store change only asks for a
-/// save that runs on a worker ([`Self::begin_store_save`]). Small file I/O
+/// Status results, the viewed / comment stores, and the tree's share do no
+/// file I/O here either: the facts of dirty worktree files come in with each
+/// status result ([`Self::set_file_facts`]), and a change to a store or the
+/// share only asks for a save that runs on a worker
+/// ([`Self::begin_store_save`]). Small file I/O
 /// left on the loop thread: the UI-state file writes (theme, sparkline,
 /// commit-message rows), the background-fetch record read on a watch
 /// tick, and the one `stat` of the open Explorer file.
@@ -1213,14 +1217,22 @@ pub struct AppState {
     commit_file_signatures: BTreeMap<String, String>,
     tree_ghosts: Vec<GhostRow<VisibleRow>>,
     commit_file_ghosts: Vec<GhostRow<CommitFileRow>>,
-    /// Remembered outer tree-pane width in columns, session-only (no
-    /// config key). `None` until the first pane paint fixes the launch
-    /// width ([`launch_tree_width`] of the terminal width then). A divider
-    /// drag and `<` / `>` set it; a terminal resize never does, so a
-    /// narrower terminal clamps only the painted width ([`pane_widths`])
-    /// and a wider one gives its extra columns to the right pane. Read it
-    /// through [`Self::tree_width_cols`].
-    pub tree_cols: Option<u16>,
+    /// Tree pane's share of the terminal width, one for every tab. `None`
+    /// is the default share ([`super::split::default_tree_width`]). A
+    /// divider drag and `<` / `>` set it and save it for this workspace
+    /// root; a terminal resize never does, so the tree keeps its share at
+    /// every width and a narrow terminal clamps only the painted columns
+    /// ([`super::split::pane_widths`]). Read it through
+    /// [`Self::tree_width_cols`].
+    pub tree_share: Option<f64>,
+    /// Save state of [`Self::tree_share`]: the share as last loaded or
+    /// saved, so an unchanged share is never written, and the save asked
+    /// for or running.
+    tree_share_sync: StoreSync<(), f64>,
+    /// The focused pane has the full width and the other one is hidden
+    /// (`|`). Session-only. The PRs tab ignores it. Read it through
+    /// [`Self::full_width_pane`].
+    pane_full_width: bool,
     pub diff_split_fraction: f64,
     pub diff_mode: DiffMode,
     /// Soft-wrap file-diff code. On by default; `viewDefaults.wrap` sets the
@@ -1299,6 +1311,9 @@ pub struct AppState {
     /// Ctrl-C arm whose prompt the loop timer cleared. Kept so a press that
     /// arrived before it ended, but was handled after, still quits.
     ctrl_c_closed_until: Option<Instant>,
+    /// True while the arm came from `q`: any other key then ends it
+    /// ([`Self::end_q_quit_arm`]). An arm from Ctrl-C stays.
+    quit_armed_by_q: bool,
     last_click: Option<(u16, u16, Instant)>,
     /// When the input event being handled arrived (its stdin read). Chord
     /// and double-click windows measure from it. `None` outside input
@@ -1382,6 +1397,7 @@ impl AppState {
         // Hidden repos first: the focus restore rebuilds the tree over the
         // visible repos.
         state.restore_show_hidden();
+        state.restore_tree_share();
         state.restore_focus_query();
         // A checkout whose `git status` failed in the launch snapshot
         // starts the live-refresh outage at once.
@@ -1553,7 +1569,9 @@ impl AppState {
             commit_file_signatures: BTreeMap::new(),
             tree_ghosts: Vec::new(),
             commit_file_ghosts: Vec::new(),
-            tree_cols: None,
+            tree_share: None,
+            tree_share_sync: StoreSync::new(&BTreeMap::new()),
+            pane_full_width: false,
             diff_split_fraction: DIFF_SPLIT_FRACTION,
             diff_mode: DiffMode::SideBySide,
             diff_wrap: true,
@@ -1580,6 +1598,7 @@ impl AppState {
             g_chord_echo: GChordEchoState::default(),
             ctrl_c_armed_until: None,
             ctrl_c_closed_until: None,
+            quit_armed_by_q: false,
             last_click: None,
             input_at: None,
             pr_cache: pull_request::PrCache::default(),
@@ -2760,6 +2779,7 @@ impl AppState {
         if self.in_commit_drill() {
             return self.toggle_commit_tree_mode();
         }
+        self.show_at_full_width(SearchPane::Tree);
         let previous_id = self.focused_row().map(|row| row.id.clone());
         self.tree_mode = !self.tree_mode;
         self.rebuild_tree_with_default_folds();
@@ -2773,6 +2793,7 @@ impl AppState {
     }
 
     fn toggle_commit_tree_mode(&mut self) -> Effect {
+        self.show_at_full_width(SearchPane::CommitFiles);
         let path = self.focused_commit_file_row().map(|row| row.path);
         self.commit_tree_mode = !self.commit_tree_mode;
         self.commit_file_folds.clear();
@@ -2869,6 +2890,20 @@ impl AppState {
     }
 
     fn ctrl_c(&mut self, now: Instant) -> Effect {
+        self.quit_armed_by_q = false;
+        self.press_quit_key(CTRL_C_EXIT_PROMPT, now)
+    }
+
+    /// A `q` that asks to quit: the first press shows `prompt`.
+    pub(super) fn press_q_to_quit(&mut self, prompt: &'static str, now: Instant) -> Effect {
+        self.quit_armed_by_q = true;
+        self.press_quit_key(prompt, now)
+    }
+
+    /// One press of Ctrl-C or `q` at `now` (its arrival): inside an armed
+    /// window it quits, whichever of the two keys armed it. Else it arms the
+    /// window and shows `prompt`.
+    fn press_quit_key(&mut self, prompt: &'static str, now: Instant) -> Effect {
         let armed = self.take_ctrl_c_arm();
         let result = handle_ctrl_c(armed, now);
         self.ctrl_c_armed_until = result.armed_until;
@@ -2876,9 +2911,29 @@ impl AppState {
             return Effect::Quit;
         }
         if result.prompt {
-            self.status = StatusMessage::warn(CTRL_C_EXIT_PROMPT);
+            self.status = StatusMessage::warn(prompt);
         }
         Effect::None
+    }
+
+    /// True while a `press q again` prompt waits for its second `q`, by the
+    /// arrival of the input being handled.
+    fn q_quit_is_asked(&self) -> bool {
+        let until = self.ctrl_c_armed_until.or(self.ctrl_c_closed_until);
+        self.quit_armed_by_q && until.is_some_and(|until| self.input_clock() < until)
+    }
+
+    /// Any other key after a `q` that asked to quit ends that request and
+    /// clears its prompt. An arm from Ctrl-C stays.
+    pub(crate) fn end_q_quit_arm(&mut self) {
+        if !std::mem::take(&mut self.quit_armed_by_q) {
+            return;
+        }
+        self.ctrl_c_armed_until = None;
+        self.ctrl_c_closed_until = None;
+        if is_ctrl_c_exit_prompt(&self.status) {
+            self.status.clear();
+        }
     }
 
     /// Disarm an expired Ctrl-C window. Clears the prompt only when it is still showing.
@@ -2904,19 +2959,15 @@ impl AppState {
         Some(until.saturating_duration_since(now).as_millis() as u64)
     }
 
-    /// `q` while an exclusive write or default-branch switch runs.
+    /// `q` at the root, or the palette Quit row, while an exclusive write or
+    /// default-branch switch runs.
     ///
     /// Same chord as Ctrl-C: the first press arms the window and shows
     /// [`QUIT_WHILE_BUSY_PROMPT`]; a second `q` or Ctrl-C inside it quits.
+    /// The palette closes first: `q` would type in its field.
     pub fn quit_while_busy(&mut self, now: Instant) -> Effect {
-        let armed = self.take_ctrl_c_arm();
-        let result = handle_ctrl_c(armed, now);
-        self.ctrl_c_armed_until = result.armed_until;
-        if result.quit {
-            return Effect::Quit;
-        }
-        self.status = StatusMessage::warn(QUIT_WHILE_BUSY_PROMPT);
-        Effect::None
+        self.close_quick_open();
+        self.press_q_to_quit(QUIT_WHILE_BUSY_PROMPT, now)
     }
 
     /// Put `busy: <op> running` on the status slot for a key that a running
@@ -3450,7 +3501,7 @@ impl AppState {
             term_cols: self.layout.term_cols.max(1),
             term_rows: self.layout.pane_height.saturating_add(2).max(1),
             pane_height: self.layout.pane_height.max(1),
-            tree_width: self.layout.outer_tree_width.max(1),
+            tree_width: self.layout.outer_tree_width,
             diff_pane_width: self.layout.diff_pane_width,
             diff_content_x: self.layout.diff_content_x,
             flat_panes: self.background == BackgroundMode::Paint,
@@ -3520,35 +3571,6 @@ impl AppState {
             commit_msg_rule_y: self.layout.commit_msg_rule_y,
             commit_msg_rule_x: self.layout.commit_msg_rule_x,
             commit_msg_rule_width: self.layout.commit_msg_rule_width,
-        }
-    }
-
-    /// Session tree width in columns for a `term_cols`-wide terminal: the
-    /// remembered [`Self::tree_cols`], or the launch width before the
-    /// first pane paint fixes it. Not clamped: [`pane_widths`] clamps.
-    pub(crate) fn tree_width_cols(&self, term_cols: u16) -> u16 {
-        self.tree_cols
-            .unwrap_or_else(|| launch_tree_width(term_cols))
-    }
-
-    /// Session tree width for a pane paint `term_cols` wide. The first
-    /// pane paint fixes the launch width in [`Self::tree_cols`]; a frame
-    /// too small for the panes paints none and fixes nothing.
-    pub(crate) fn paint_tree_width_cols(&mut self, term_cols: u16) -> u16 {
-        *self
-            .tree_cols
-            .get_or_insert_with(|| launch_tree_width(term_cols))
-    }
-
-    /// Store the tree width of a divider press or drag at `col`. A column
-    /// that paints the tree at its current width (a press on the divider,
-    /// or a drag the clamp holds at a narrow terminal) keeps the stored
-    /// width, so it can come back when the terminal grows.
-    fn apply_tree_width_from_col(&mut self, col: u16) {
-        let cols = self.layout.term_cols.max(1);
-        let width = tree_width_from_col(cols, col);
-        if width != pane_widths(cols, self.tree_width_cols(cols)).tree_width {
-            self.tree_cols = Some(width);
         }
     }
 
@@ -4016,15 +4038,19 @@ impl AppState {
 
     /// Mouse release: ends any drag; a flat divider press still pending
     /// ([`Self::pad_press`], with the pane drag it armed) clicks the row
-    /// under it. A commit-message rule drag saves its rows
-    /// ([`Self::finish_commit_msg_drag`]). Then [`Self::release_mouse`].
+    /// under it. A pane divider drag asks for a save of the tree share
+    /// ([`Self::save_tree_share_if_changed`]) and a commit-message rule drag
+    /// its rows ([`Self::finish_commit_msg_drag`]). Then
+    /// [`Self::release_mouse`].
     fn release_press(&mut self) -> Effect {
         let press = self
             .pad_press
             .take()
             .filter(|_| matches!(self.drag, SplitDrag::Pane));
-        if let SplitDrag::CommitMsg { origin_lines, .. } = self.drag {
-            self.finish_commit_msg_drag(origin_lines);
+        match self.drag {
+            SplitDrag::Pane if press.is_none() => self.save_tree_share_if_changed(),
+            SplitDrag::CommitMsg { origin_lines, .. } => self.finish_commit_msg_drag(origin_lines),
+            _ => {}
         }
         self.drag = SplitDrag::None;
         let Some((col, row)) = press else {
@@ -4350,23 +4376,6 @@ impl AppState {
             (DiffMode::SideBySide, DiffMode::SideBySide) => "Diff: split".into(),
             (DiffMode::Inline, _) => "Diff: inline".into(),
         }
-    }
-
-    /// Move the tree / right split by `steps` steps (`<` / `>`), each 5% of
-    /// the terminal width in whole columns ([`step_tree_width`]), and
-    /// remember the new tree width. Session-only, like a drag. A step the
-    /// clamp refuses keeps the stored width.
-    fn resize_tree_by_steps(&mut self, steps: i32) -> Effect {
-        let cols = self.layout.term_cols.max(1);
-        let current = self.tree_width_cols(cols);
-        let stepped = step_tree_width(cols, current, steps);
-        if stepped == pane_widths(cols, current).tree_width {
-            let edge = if steps < 0 { "narrowest" } else { "widest" };
-            self.status = StatusMessage::warn(format!("tree pane is at its {edge}"));
-        } else {
-            self.tree_cols = Some(stepped);
-        }
-        Effect::None
     }
 
     fn toggle_diff_wrap(&mut self) -> Effect {
@@ -5203,6 +5212,7 @@ impl AppState {
         let Some(id) = self.displayed_diff_id() else {
             return Effect::None;
         };
+        self.show_at_full_width(SearchPane::Diff);
         if !self.full_context.remove(&id) {
             self.full_context.insert(id);
         }
@@ -5858,17 +5868,20 @@ impl AppState {
         match kind {
             StoreKind::Viewed => self.viewed_sync.ready(),
             StoreKind::Comments => self.comment_sync.ready(),
+            StoreKind::TreeShare => self.tree_share_sync.ready(),
         }
     }
 
     /// A save of some store runs on a worker.
     pub(crate) fn store_save_in_flight(&self) -> bool {
-        self.viewed_sync.in_flight() || self.comment_sync.in_flight()
+        self.viewed_sync.in_flight()
+            || self.comment_sync.in_flight()
+            || self.tree_share_sync.in_flight()
     }
 
     /// A save of some store is asked for or runs.
     pub(crate) fn store_saves_pending(&self) -> bool {
-        self.viewed_sync.pending() || self.comment_sync.pending()
+        self.viewed_sync.pending() || self.comment_sync.pending() || self.tree_share_sync.pending()
     }
 
     /// Ask again for the save of store `kind` whose last save failed, when
@@ -5879,6 +5892,7 @@ impl AppState {
         match kind {
             StoreKind::Viewed => self.viewed_sync.retry_failed(),
             StoreKind::Comments => self.comment_sync.retry_failed(),
+            StoreKind::TreeShare => self.tree_share_sync.retry_failed(),
         }
     }
 
@@ -5894,6 +5908,10 @@ impl AppState {
                     StoreKind::Comments => {
                         (self.comment_sync.pending(), self.comment_sync.failed())
                     }
+                    StoreKind::TreeShare => (
+                        self.tree_share_sync.pending(),
+                        self.tree_share_sync.failed(),
+                    ),
                 };
                 let reason = match (timed_out, failed) {
                     (Some(grace), _) if pending => UnsavedReason::TimedOut(grace),
@@ -5930,6 +5948,14 @@ impl AppState {
                     cwd,
                 })
             }
+            StoreKind::TreeShare => {
+                let (_, store) = self.tree_share_sync.begin(&self.tree_share_store())?;
+                Some(StoreSaveJob::TreeShare {
+                    store,
+                    path: self.ui_store_path.clone(),
+                    cwd,
+                })
+            }
         }
     }
 
@@ -5949,6 +5975,12 @@ impl AppState {
                 landed
             }
             StoreSaved::Comments(result) => self.comment_sync.land(&mut self.comment_store, result),
+            // The share on screen stays: a press while the save ran has
+            // already asked for the next one.
+            StoreSaved::TreeShare(result) => {
+                let mut store = self.tree_share_store();
+                self.tree_share_sync.land(&mut store, result)
+            }
         };
         match landed {
             Ok(Some(ack)) => self.status = StatusMessage::ok(ack),
@@ -6905,6 +6937,7 @@ impl AppState {
     }
 
     fn apply_graph_branch_focus(&mut self, repo: String, names: Vec<String>) -> Effect {
+        self.show_at_full_width(SearchPane::Graph);
         self.graph_identity = None;
         self.graph_cursor = 0;
         self.graph_scroll = 0;
@@ -7197,11 +7230,9 @@ impl AppState {
         self.follow_graph_files()
     }
 
-    /// Record the new terminal width. The remembered [`Self::tree_cols`]
-    /// stay as they are: [`pane_widths`] clamps them at paint time, so a
-    /// tree a narrow terminal squeezed gets its columns back when the
-    /// terminal grows, and a wider terminal gives its extra columns to the
-    /// right pane. A resize before the first pane paint fixes no width.
+    /// Record the new terminal width. [`Self::tree_share`] stays as it is
+    /// and nothing is saved: the next paint takes the columns from the share
+    /// ([`Self::tree_width_cols`]), so the old size gives the old split back.
     fn apply_terminal_size(&mut self, cols: u16) {
         self.layout.term_cols = cols.max(1);
     }
@@ -7493,46 +7524,6 @@ impl AppState {
                 }
             }
             DrillView::Diff { .. } => Effect::None,
-        }
-    }
-
-    fn nav_esc(&mut self) -> Effect {
-        if self.is_compare_tab() {
-            self.focus = FocusPane::Left;
-            return Effect::None;
-        }
-        if self.compare_picker_pending.take().is_some() {
-            return Effect::None;
-        }
-        if self.focus == FocusPane::Right {
-            self.focus = FocusPane::Left;
-            return Effect::None;
-        }
-        match &self.drill {
-            DrillView::Diff {
-                repo,
-                source,
-                files,
-                file_cursor,
-                ..
-            } => {
-                let repo = repo.clone();
-                let source = source.clone();
-                let files = files.clone();
-                let cursor = *file_cursor;
-                self.drill = DrillView::Files {
-                    repo,
-                    source,
-                    files,
-                    cursor,
-                };
-                Effect::DropCommitDiff
-            }
-            DrillView::Files { .. } => {
-                self.drill = DrillView::Graph;
-                Effect::LoadRightPane
-            }
-            DrillView::Graph => Effect::None,
         }
     }
 

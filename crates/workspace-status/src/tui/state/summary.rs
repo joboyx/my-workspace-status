@@ -13,6 +13,7 @@ use std::collections::HashSet;
 use super::super::commit_files::{flatten_commit_files, CommitFileRow, FolderSummary};
 use super::super::drill::CommitFileSource;
 use super::super::icons::glyph;
+use super::super::label_cut::SegPart;
 use super::super::search::{apply_pan, list_row_pan_max};
 use super::super::tree::{NodeSegments, SegRole, TextSeg};
 use super::super::watch::commit_file_identity;
@@ -139,6 +140,7 @@ impl AppState {
             bold: false,
             dim: false,
             icon: None,
+            part: SegPart::default(),
         };
         let mut trailing = vec![
             count(format!("+{}", stat.added), SegRole::Added),

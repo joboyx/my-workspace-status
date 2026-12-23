@@ -721,7 +721,7 @@ fn pieces_width(pieces: &[HintPiece]) -> usize {
 /// Fit `segments`, then `pinned`, into `available` columns.
 ///
 /// Over-long lists cut rather than wrap. `segments` keep their longest
-/// prefix that fits, a muted `…` marks the cut, and `pinned` (`q quit`)
+/// prefix that fits, a muted `…` marks the cut, and `pinned` (the `q` chip)
 /// paints after it, so the way out never truncates away.
 pub fn fit_hint_segments(
     segments: &[HintSegment],
@@ -822,8 +822,15 @@ pub fn extra_hint_segments() -> Vec<HintSegment> {
 }
 
 /// Chips that survive truncation, painted last ([`fit_hint_segments`]).
-pub fn pinned_hint_segments() -> Vec<HintSegment> {
-    vec![hint("q", "quit", false)]
+///
+/// `q q quit` where `q` asks to quit ([`AppState::q_quits`]), else `q back`
+/// (one step back, or close the tab).
+pub fn pinned_hint_segments(state: &AppState) -> Vec<HintSegment> {
+    vec![if state.q_quits() {
+        hint("q q", "quit", false)
+    } else {
+        hint("q", "back", false)
+    }]
 }
 
 /// Hints while `V` visual-line highlight is on a focused file diff.
@@ -1380,6 +1387,7 @@ pub fn status_line(state: &AppState, width: u16) -> Line<'static> {
         push_hint_pieces(
             &mut spans,
             &prs_tab_hint_segments(state.prs_narrow()),
+            &pinned_hint_segments(state),
             palette,
             surface,
             width,
@@ -1419,9 +1427,13 @@ pub fn explorer_tab_hint_segments() -> Vec<HintSegment> {
     ]
 }
 
-/// Idle row on an Explorer tab: `wrap`, `-w` (the shown diff was loaded
-/// with whitespace ignored), and armed-search pills, `? help` (`z…` while
-/// a `zz` is pending), `hints`, then the pinned `q quit`.
+/// Pill of the status row while one pane has the full width (`|`).
+const FULL_WIDTH_PILL: &str = "full width";
+
+/// Idle row on an Explorer tab: `full width` (one pane shown), `wrap`, `-w`
+/// (the shown diff was loaded with whitespace ignored), and armed-search
+/// pills, `? help` (`z…` while a `zz` is pending), `hints`, then the pinned
+/// `q` chip.
 fn viewer_status_line(
     state: &AppState,
     palette: Palette,
@@ -1431,6 +1443,9 @@ fn viewer_status_line(
     hints: &[HintSegment],
 ) -> Line<'static> {
     let mut spans = Vec::new();
+    if state.full_width_pane().is_some() {
+        spans.push(pill_span(FULL_WIDTH_PILL, pills.mode));
+    }
     if state.diff_wrap {
         spans.push(pill_span("wrap", pills.diff));
     }
@@ -1448,7 +1463,14 @@ fn viewer_status_line(
         message.to_string(),
         Style::default().fg(palette.file),
     ));
-    push_hint_pieces(&mut spans, hints, palette, surface, width);
+    push_hint_pieces(
+        &mut spans,
+        hints,
+        &pinned_hint_segments(state),
+        palette,
+        surface,
+        width,
+    );
     Line::from(spans)
 }
 
@@ -1525,6 +1547,9 @@ fn idle_status_line(
     let visual = state.diff_visual_anchor.is_some();
 
     let mut spans = vec![pill_span(mode_label, pills.mode)];
+    if state.full_width_pane().is_some() {
+        spans.push(pill_span(FULL_WIDTH_PILL, pills.mode));
+    }
     // The diff pill is the layout the open diff paints in; no diff, no pill.
     // A folder summary is not a diff.
     if state.right_is_diff() && state.folder_summary().is_none() {
@@ -1554,15 +1579,23 @@ fn idle_status_line(
         hints.extend(extra_hint_segments());
         hints
     };
-    push_hint_pieces(&mut spans, &hints, palette, surface, width);
+    push_hint_pieces(
+        &mut spans,
+        &hints,
+        &pinned_hint_segments(state),
+        palette,
+        surface,
+        width,
+    );
     Line::from(spans)
 }
 
-/// Fit `hints` plus the pinned `q quit` into the room `spans` leave on a
+/// Fit `hints` plus the pinned `q` chip into the room `spans` leave on a
 /// `width`-column row, then append them as chips.
 fn push_hint_pieces(
     spans: &mut Vec<Span<'static>>,
     hints: &[HintSegment],
+    pinned: &[HintSegment],
     palette: Palette,
     surface: Color,
     width: u16,
@@ -1572,11 +1605,7 @@ fn push_hint_pieces(
         .map(|span| visible_width(&span.content))
         .sum::<usize>()
         + HINT_SEPARATOR.len();
-    let fitted = fit_hint_segments(
-        hints,
-        &pinned_hint_segments(),
-        (width as usize).saturating_sub(used),
-    );
+    let fitted = fit_hint_segments(hints, pinned, (width as usize).saturating_sub(used));
     if fitted.is_empty() {
         return;
     }
@@ -1681,9 +1710,9 @@ mod tests {
         ];
         let mut all = core.clone();
         all.extend(extra_hint_segments());
-        let pinned = pinned_hint_segments();
+        let pinned = [hint_of("q", "back")];
         let core_pieces: Vec<HintPiece> = core.iter().cloned().map(HintPiece::Hint).collect();
-        let tail = [HintPiece::More, HintPiece::Hint(hint_of("q", "quit"))];
+        let tail = [HintPiece::More, HintPiece::Hint(hint_of("q", "back"))];
         let width = pieces_width(&[core_pieces.as_slice(), &tail].concat());
         let keys = piece_keys(&fit_hint_segments(&all, &pinned, width));
         assert_eq!(keys, vec!["Enter", "s", "x", HINT_ELLIPSIS, "q"]);
@@ -1957,7 +1986,6 @@ mod tests {
             extras,
             vec![";".to_string(), "y".to_string(), "Tab".to_string()]
         );
-        assert_eq!(pinned_hint_segments(), vec![hint_of("q", "quit")]);
         let visual: Vec<String> = visual_hint_segments(&app)
             .into_iter()
             .map(|s| s.key)
@@ -1965,6 +1993,30 @@ mod tests {
         assert!(visual.contains(&"s u".into()), "{visual:?}");
         assert!(visual.contains(&"x".into()), "{visual:?}");
         assert!(visual.contains(&"j k".into()), "{visual:?}");
+    }
+
+    /// The pinned chip says what `q` does now: a step back, a closed tab, or
+    /// the first of the two presses that quit.
+    #[test]
+    fn the_q_chip_reads_quit_only_at_the_root_of_the_workspace_tab() {
+        let ends = |app: &AppState, want: &str| {
+            let row = line_plain(&status_line(app, 80));
+            assert!(row.trim_end().ends_with(want), "{want}: {row}");
+        };
+        let mut app = state();
+        ends(&app, "  q q   quit");
+        app.search_active = true;
+        app.search_query = "app".into();
+        ends(&app, "  q   back");
+        app.search_active = false;
+        app.focus = FocusPane::Right;
+        ends(&app, "  q   back");
+        app.focus = FocusPane::Left;
+        app.tabs
+            .open_or_focus("app".into(), "main".into(), "HEAD".into());
+        ends(&app, "  q   back");
+        app.open_prs_tab();
+        ends(&app, "  q   back");
     }
 
     #[test]
@@ -2529,7 +2581,7 @@ mod tests {
             "edit",
             "reload",
             "go to file",
-            "quit",
+            "q   back",
         ] {
             assert!(row.contains(chip), "{chip}: {row}");
         }
@@ -2538,8 +2590,8 @@ mod tests {
         let row = line_plain(&status_line(&app, 60));
         assert!(row.starts_with(" wrap "), "{row}");
         assert!(
-            row.trim_end().ends_with("quit"),
-            "q quit stays pinned: {row}"
+            row.trim_end().ends_with("q   back"),
+            "the q chip stays pinned: {row}"
         );
     }
 

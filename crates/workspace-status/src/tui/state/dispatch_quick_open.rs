@@ -191,7 +191,7 @@ impl AppState {
     /// Close the overlay with no run. A disabled-row reason that Enter put
     /// on the status line goes too, so it does not linger after the close.
     /// A previewed theme goes back to the theme active on open.
-    fn close_quick_open(&mut self) {
+    pub(super) fn close_quick_open(&mut self) {
         self.end_theme_preview();
         let shown = self
             .quick_open

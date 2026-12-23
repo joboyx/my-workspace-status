@@ -42,8 +42,7 @@ fn pty_ignore_whitespace_survives_restart() {
         "w hides the whitespace-only hunk",
         WAIT,
     );
-    tui.key('q');
-    tui.wait_exit(WAIT);
+    tui.quit_from_root(WAIT);
     let stored = fs::read_to_string(&ui_store).expect("w saves the UI-state store");
     assert!(
         stored.contains("\"ignoreWhitespace\": true"),

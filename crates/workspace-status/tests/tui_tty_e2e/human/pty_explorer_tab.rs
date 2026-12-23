@@ -446,7 +446,7 @@ fn pty_explorer_reuses_tab_switches_and_refuses_stage() {
 
 /// `Ctrl-w` closes the Explorer's file tab, then the Explorer tab; on the
 /// Workspace tab it refuses with `Workspace tab cannot be closed` and the
-/// app keeps running until `q`.
+/// app keeps running until `q` twice.
 #[test]
 fn pty_explorer_ctrl_w_closes_tab_not_workspace() {
     let (_root, workspace) = daily_workspace();
@@ -480,6 +480,5 @@ fn pty_explorer_ctrl_w_closes_tab_not_workspace() {
     );
     tui.assert_running("Ctrl-w on the Workspace tab must not quit");
 
-    tui.key('q');
-    tui.wait_exit(WAIT);
+    tui.quit_from_root(WAIT);
 }

@@ -12,9 +12,8 @@ use crate::testutil::{
     app_state, app_state_of, init_repo, put_cursor, repo, repo_snapshot, unstaged_change,
 };
 use crate::tui::split::{
-    diff_split_fraction_from_left_width, diff_split_row_width, diff_split_rule_x,
-    launch_tree_width, pane_widths, side_by_side_column_widths, DIFF_PAD_X, DIFF_SPLIT_FRACTION,
-    MIN_PANE_COLS, MIN_TERM_COLS,
+    diff_split_fraction_from_left_width, diff_split_row_width, diff_split_rule_x, pane_widths,
+    side_by_side_column_widths, DIFF_PAD_X, DIFF_SPLIT_FRACTION, MIN_PANE_COLS, MIN_TERM_COLS,
 };
 use crate::tui::status::StatusKind;
 use crate::tui::ui_state_store::load_ui_state;
@@ -1372,12 +1371,6 @@ fn other_keys_do_not_disarm_ctrl_c() {
 }
 
 #[test]
-fn q_still_quits_immediately() {
-    let mut app = state();
-    assert_eq!(app.dispatch(Action::Quit), Effect::Quit);
-}
-
-#[test]
 fn q_while_busy_arms_the_press_again_prompt() {
     let mut app = state();
     let t0 = Instant::now();
@@ -2594,6 +2587,30 @@ fn tree_to_flat_from_a_folder_loads_the_landed_file() {
     match app.dispatch(Action::ToggleTreeMode) {
         Effect::LoadCompareDiff { path, .. } => assert_eq!(path, "README.md"),
         other => panic!("{other:?}"),
+    }
+}
+
+/// With the diff of a drill or a compare tab at full width, a key that
+/// changes the hidden file list moves the focus to the list. A tree focus
+/// or `.` changes the parked Workspace tree, which neither pane shows.
+#[test]
+fn commit_list_keys_from_a_full_width_diff_show_the_list() {
+    for fixture in [summary_drill_app, summary_compare_app] {
+        for (action, want) in [
+            (Action::SearchNext, FocusPane::Left),
+            (Action::ToggleTreeMode, FocusPane::Left),
+            (Action::ToggleShowHidden, FocusPane::Right),
+        ] {
+            let mut app = fixture();
+            app.dispatch(Action::SearchStart);
+            app.dispatch(Action::SearchChar('a'));
+            app.dispatch(Action::SearchSubmit);
+            assert_eq!(app.search_target, SearchPane::CommitFiles);
+            app.dispatch(Action::FocusRight);
+            app.dispatch(Action::ToggleFullWidthPane);
+            app.dispatch(action.clone());
+            assert_eq!(app.full_width_pane(), Some(want), "{action:?}");
+        }
     }
 }
 
@@ -7887,7 +7904,7 @@ fn flat_divider_pad_release_without_move_clicks_the_row() {
     let mut app = state();
     app.background = BackgroundMode::Paint;
     app.layout = split_layout_for(BackgroundMode::Paint);
-    let tree_cols = app.tree_cols;
+    let share = app.tree_share;
     let start = app.cursor;
     let target = (0..app.rows.len())
         .find(|&idx| app.layout.list_offset + idx != start)
@@ -7902,7 +7919,7 @@ fn flat_divider_pad_release_without_move_clicks_the_row() {
         col: 47,
         row: row + 1,
     });
-    assert_eq!(app.tree_cols, tree_cols);
+    assert_eq!(app.tree_share, share);
     assert_eq!(app.dispatch(Action::Release), Effect::LoadRightPane);
     assert_eq!(app.drag, SplitDrag::None);
     assert_eq!(
@@ -7911,7 +7928,7 @@ fn flat_divider_pad_release_without_move_clicks_the_row() {
         "left pane's right pad"
     );
     assert_eq!(app.focus, FocusPane::Left);
-    assert_eq!(app.tree_cols, tree_cols, "a click never resizes");
+    assert_eq!(app.tree_share, share, "a click never resizes");
 
     // A second press + release on the same cell is a double-click on
     // the row, as on its text.
@@ -7928,7 +7945,7 @@ fn flat_divider_pad_release_without_move_clicks_the_row() {
     assert_eq!(app.drag, SplitDrag::Pane);
     app.dispatch(Action::Release);
     assert_eq!(app.focus, FocusPane::Right, "right pane's left pad");
-    assert_eq!(app.tree_cols, tree_cols);
+    assert_eq!(app.tree_share, share);
 }
 
 /// A flat divider press that moves resizes as before and clicks no row.
@@ -8118,41 +8135,37 @@ fn i_says_what_width_split_needs_when_the_pane_is_too_narrow() {
     assert_eq!(app.status, "Diff: split");
 }
 
-/// The tree keeps its remembered columns through terminal resizes. A
-/// wider terminal gives its extra columns to the right pane; a narrower
-/// one clamps only the painted tree, so the right pane keeps its
-/// minimum, and the tree gets its columns back when the terminal grows
-/// again. A drag resize of the terminal sends one `Resize` per column;
-/// none of them changes the remembered width.
+/// The tree keeps its share through terminal resizes, the default one and
+/// one the operator set. A narrow terminal clamps only the painted tree, so
+/// the right pane keeps its minimum, and a step the clamp refuses there
+/// keeps the share.
 #[test]
-fn terminal_resize_keeps_the_tree_columns() {
-    let resize = |app: &mut AppState, cols: u16| {
+fn terminal_resize_keeps_the_tree_share() {
+    let mut app = state();
+    let width_at = |app: &mut AppState, cols: u16| {
         assert_eq!(
             app.dispatch(Action::Resize { cols, rows: 40 }),
             Effect::None
         );
+        pane_widths(cols, app.tree_width_cols(cols))
     };
-    let width = |app: &AppState, cols: u16| pane_widths(cols, app.tree_width_cols(cols));
-
-    let mut app = state();
-    resize(&mut app, 160);
-    assert_eq!(app.tree_cols, None, "a resize fixes no tree width");
-    // The first pane paint, at 160 columns, fixes the launch width.
-    assert_eq!(app.paint_tree_width_cols(160), 64);
-    assert_eq!(app.tree_cols, Some(64));
-    for cols in 161..=220 {
-        resize(&mut app, cols);
-        let widths = width(&app, cols);
-        assert_eq!(widths.tree_width, 64, "{cols} cols");
-        assert_eq!(widths.diff_width, cols - 64 - DIFF_PAD_X, "{cols} cols");
+    for (cols, want) in [(180, 72), (91, 36), (180, 72)] {
+        assert_eq!(width_at(&mut app, cols).tree_width, want, "{cols} cols");
     }
-    assert_eq!(app.tree_cols, Some(64));
+    assert_eq!(app.tree_share, None, "a resize sets no share");
 
-    // The narrowest terminal clamps the painted tree so the right pane
-    // keeps its minimum. A `>` the clamp refuses there keeps the stored
-    // width.
-    resize(&mut app, MIN_TERM_COLS);
-    let narrow = width(&app, MIN_TERM_COLS);
+    // `>` at 180 columns adds round(5% of 180) = 9 columns: 81, 45%.
+    app.dispatch(Action::ResizeTree(1));
+    for (cols, want) in [(180, 81), (91, 41), (180, 81)] {
+        assert_eq!(width_at(&mut app, cols).tree_width, want, "{cols} cols");
+    }
+
+    // 60% of the narrowest terminal is clamped.
+    for _ in 0..3 {
+        app.dispatch(Action::ResizeTree(1));
+    }
+    assert_eq!(width_at(&mut app, 180).tree_width, 108);
+    let narrow = width_at(&mut app, MIN_TERM_COLS);
     assert_eq!(
         narrow.tree_width,
         MIN_TERM_COLS - MIN_PANE_COLS - DIFF_PAD_X
@@ -8160,44 +8173,17 @@ fn terminal_resize_keeps_the_tree_columns() {
     assert_eq!(narrow.diff_width, MIN_PANE_COLS);
     app.dispatch(Action::ResizeTree(1));
     assert_eq!(app.status, "tree pane is at its widest");
-    assert_eq!(app.tree_cols, Some(64));
-    resize(&mut app, 160);
-    assert_eq!(width(&app, 160).tree_width, 64);
+    assert_eq!(width_at(&mut app, 180).tree_width, 108);
 
-    // `>` at 220 columns adds round(5% of 220) = 11 columns. The clamp of
-    // an 80-column terminal paints 58 and keeps the 75 stored.
-    resize(&mut app, 220);
-    app.dispatch(Action::ResizeTree(1));
-    assert_eq!(app.tree_cols, Some(75));
-    resize(&mut app, 80);
-    assert_eq!(width(&app, 80).tree_width, 58);
-    assert_eq!(app.tree_cols, Some(75));
-    resize(&mut app, 220);
-    assert_eq!(width(&app, 220).tree_width, 75);
-    app.dispatch(Action::ResizeTree(-1));
-    assert_eq!(app.tree_cols, Some(64));
-
-    // A launch at the narrowest terminal (18 columns, painted at the
-    // 20-column minimum): a `<` the clamp refuses keeps the stored width.
-    app.tree_cols = Some(launch_tree_width(MIN_TERM_COLS));
-    resize(&mut app, MIN_TERM_COLS);
-    assert_eq!(width(&app, MIN_TERM_COLS).tree_width, MIN_PANE_COLS);
-    app.dispatch(Action::ResizeTree(-1));
-    assert_eq!(app.status, "tree pane is at its narrowest");
-    assert_eq!(app.tree_cols, Some(18));
-
-    // A drag sets the remembered columns, and a full shrink / grow sweep
-    // keeps them.
+    // A drag sets the share, and a full shrink / grow sweep keeps it.
     app.layout = wide_split_layout();
     app.dispatch(Action::Click { col: 47, row: 5 });
     app.dispatch(Action::Drag { col: 70, row: 8 });
     app.dispatch(Action::Release);
-    assert_eq!(app.tree_cols, Some(71));
     for cols in (MIN_TERM_COLS..160).rev().chain(MIN_TERM_COLS..=220) {
-        resize(&mut app, cols);
+        width_at(&mut app, cols);
     }
-    assert_eq!(app.tree_cols, Some(71));
-    assert_eq!(width(&app, 160).tree_width, 71);
+    assert_eq!(width_at(&mut app, 160).tree_width, 71);
 }
 
 #[test]
@@ -8208,7 +8194,6 @@ fn angle_brackets_move_the_tree_split_by_five_percent_and_clamp() {
     assert_eq!(width(&app), 56);
     assert_eq!(app.dispatch(Action::ResizeTree(1)), Effect::None);
     assert_eq!(width(&app), 63);
-    assert_eq!(app.tree_cols, Some(63), "`>` sets the remembered columns");
     app.dispatch(Action::ResizeTree(-1));
     app.dispatch(Action::ResizeTree(-1));
     assert_eq!(width(&app), 49);
@@ -12073,7 +12058,9 @@ fn highlight_unmapped_key_says_esc_exits() {
         app.diff_visual_anchor.is_some(),
         "a theme row keeps the highlight"
     );
-    assert_eq!(app.dispatch(Action::Quit), Effect::Quit);
+    assert_eq!(app.dispatch(Action::BackOrQuit), Effect::None);
+    assert!(app.diff_visual_anchor.is_none(), "`q` ends the highlight");
+    assert_eq!(app.focus, FocusPane::Right, "and stays on the diff");
 }
 
 #[test]

@@ -91,6 +91,8 @@ This is the glance I wanted instead. Left pane is the workspace tree (repos, wor
 
 ![Branch picker](docs/images/10-branch-picker.gif)
 
+**Back and quit** — `q` goes back as `Esc` does, then closes a compare, Explorer or PRs tab. At the tree root press it twice to quit. `Ctrl-c` twice quits from anywhere.
+
 **Confirm** — `x` asks in a box with `y` / `n` / `Esc`. Enter does not confirm.
 
 ![Revert confirm](docs/images/11-confirm.gif)
@@ -99,7 +101,7 @@ This is the glance I wanted instead. Left pane is the workspace tree (repos, wor
 
 ![Blocked key](docs/images/12-blocked-key.gif)
 
-**Resize** — `<` / `>` move the tree / diff split. At 100 diff columns the diff turns side-by-side.
+**Resize** — `<` / `>` move the tree / diff split; `|` gives the focused pane the full width. At 100 diff columns the diff turns side-by-side.
 
 ![Pane resize and split diff](docs/images/13-split-resize.gif)
 

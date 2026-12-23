@@ -704,6 +704,13 @@ pub const PALETTE_COMMANDS: &[PaletteCommand] = &[
         CommandScope::NoHighlight,
     ),
     bound(
+        "Full width pane",
+        bindings::FULL_WIDTH_PANE,
+        CommandGroup::View,
+        &["maximize", "zoom", "one pane", "hide tree", "split"],
+        CommandScope::NoHighlight,
+    ),
+    bound(
         "Ignore / show whitespace",
         bindings::IGNORE_WHITESPACE,
         CommandGroup::View,
@@ -819,13 +826,16 @@ pub const PALETTE_COMMANDS: &[PaletteCommand] = &[
         aliases: &["doctor", "checkup", "setup", "health"],
         scope: CommandScope::Any,
     },
-    bound(
-        "Quit",
-        bindings::QUIT,
-        CommandGroup::View,
-        &["exit", "close app"],
-        CommandScope::Any,
-    ),
+    // Quits at once: picking the row is the confirmation. `q` only goes back
+    // here and there, so the chip is the key that quits from every tab.
+    PaletteCommand {
+        title: "Quit",
+        keys: bindings::CTRL_C_QUIT_CHIPS,
+        group: CommandGroup::View,
+        action: Action::Quit,
+        aliases: &["exit", "close app"],
+        scope: CommandScope::Any,
+    },
 ];
 
 /// The catalog row that runs `action`, if any.

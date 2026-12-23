@@ -15,6 +15,7 @@
 
 use super::super::action::Effect;
 use super::super::ops::{op_covers_workspace, op_focus_scope, op_targets, FocusScope, Op};
+use super::super::search::SearchPane;
 use super::super::status::StatusMessage;
 use super::super::tree::{find_node, flatten_with, TreeNode, VisibleRow, OUTSIDE_FOCUS_GROUP_ID};
 use super::super::tree_focus::{split_by_focus, FocusSplit, TreeFocus};
@@ -107,6 +108,7 @@ impl AppState {
         if focus.is_empty() {
             return self.clear_focus_query();
         }
+        self.show_at_full_width(SearchPane::Tree);
         let anchor = self.take_preview_anchor();
         self.focus_query = Some(focus);
         let effect = self.rebuild_for_focus(anchor);
@@ -120,6 +122,7 @@ impl AppState {
     /// [`Self::set_focus_query`]'s. Status: `focus cleared`, or the save
     /// error.
     pub(crate) fn clear_focus_query(&mut self) -> Effect {
+        self.show_at_full_width(SearchPane::Tree);
         let anchor = self.take_preview_anchor();
         self.focus_query = None;
         let effect = self.rebuild_for_focus(anchor);

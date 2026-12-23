@@ -81,7 +81,7 @@ fn seed_ui_store(path: &Path, theme: &str) {
 ///
 /// The baseline user config theme is Tokyo Night and no `WS_STATUS_THEME`
 /// is set. `:` `monokai` Enter applies Monokai, which the store at the
-/// shared `WS_STATUS_UI_STORE` path must hold. `q` quits. A second
+/// shared `WS_STATUS_UI_STORE` path must hold. `q` twice quits. A second
 /// launch with the same store must paint Monokai, not the config Tokyo
 /// Night and not the Slate default. A session-only apply cannot pass.
 #[test]
@@ -95,8 +95,7 @@ fn pty_palette_theme_survives_restart() {
     wait_active_theme(&first, &TOKYO_NIGHT);
     apply_palette_theme(&mut first, "monokai", "Monokai");
     wait_active_theme(&first, &MONOKAI);
-    first.key('q');
-    first.wait_exit(WAIT);
+    first.quit_from_root(WAIT);
 
     let stored = fs::read_to_string(&ui_store).unwrap_or_else(|err| {
         panic!(
@@ -135,8 +134,7 @@ fn pty_theme_env_beats_stored_theme() {
         ],
     );
     wait_active_theme(&tui, &DRACULA);
-    tui.key('q');
-    tui.wait_exit(WAIT);
+    tui.quit_from_root(WAIT);
     assert_eq!(
         fs::read(&ui_store).unwrap(),
         seeded,

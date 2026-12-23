@@ -41,6 +41,7 @@ use super::super::event_pump::overlay_blocks_background_ticks;
 use super::super::explorer::{ExplorerEntry, ExplorerRow, ExplorerStatus};
 use super::super::gates::{ListFocusTarget, FOCUS_A_FILE_TO_MARK_REVIEWED};
 use super::super::icons::IconKind;
+use super::super::label_cut::SegPart;
 use super::super::popover::IconTarget;
 use super::super::search::{
     apply_pan, explorer_row_match_indices, list_row_pan_max, step_from_anchor, SearchPane,
@@ -420,18 +421,13 @@ impl AppState {
     /// Keys the active Explorer tab handles itself.
     ///
     /// `None` lets [`Self::dispatch`] fall through to the shared router
-    /// (quit, help, theme, mouse toggle, tabs, Quick Open, search in files,
+    /// (`Esc`, `q`, help, theme, mouse toggle, tabs, Quick Open, search in files,
     /// wrap, inline / split, copy reference, the tab row, drag / release,
     /// resize, ticks). Ctrl-w closes the active inner file tab first and
     /// falls through to close the Explorer tab once none is left.
     pub(super) fn dispatch_explorer_tab(&mut self, action: &Action) -> Option<Effect> {
         let preview = self.focus == FocusPane::Right;
         let effect = match *action {
-            // Esc (or a right click) on an armed search clears it first,
-            // through the shared Esc path.
-            Action::NavEsc | Action::BackClick if self.search_active => return None,
-            // A right click in a `V` highlight leaves it, as on the Workspace.
-            Action::BackClick if self.diff_visual_anchor.is_some() => return None,
             Action::Move(delta) if preview => {
                 // Only Ctrl-d / Ctrl-u map to a `Move` of more than one
                 // row (Page keys and the wheel come in other actions).
@@ -483,11 +479,7 @@ impl AppState {
                     Effect::None
                 }
             }
-            Action::NavEsc | Action::FoldClose if preview => {
-                self.focus = FocusPane::Left;
-                Effect::None
-            }
-            Action::BackClick if preview && self.mouse_enabled => {
+            Action::FoldClose if preview => {
                 self.focus = FocusPane::Left;
                 Effect::None
             }
@@ -525,11 +517,7 @@ impl AppState {
             Action::PreviousFileTab => self.explorer_cycle_inner(-1),
             Action::NextFileTab => self.explorer_cycle_inner(1),
             Action::CloseTab => return self.explorer_close_inner(),
-            Action::NavEnter
-            | Action::NavEsc
-            | Action::BackClick
-            | Action::FoldOpen
-            | Action::FoldToggle => Effect::None,
+            Action::NavEnter | Action::FoldOpen | Action::FoldToggle => Effect::None,
             _ => return None,
         };
         Some(effect)
@@ -558,6 +546,7 @@ impl AppState {
         let Some(marked) = self.toggle_viewed_for(&checkout, &change.path) else {
             return Effect::None;
         };
+        self.show_at_full_width(SearchPane::File);
         // The save runs on a worker: a failure replaces this line when it
         // lands.
         self.status = StatusMessage::info(if marked {
@@ -584,6 +573,7 @@ impl AppState {
         else {
             return Effect::None;
         };
+        self.show_at_full_width(SearchPane::File);
         self.status = StatusMessage::progress(format!("opening diff {path}…"));
         Effect::ExternalDiff {
             repo,
@@ -902,8 +892,9 @@ impl AppState {
 
     /// Wheel over the tree moves the tree cursor; horizontally it pans the
     /// shown file view when that view can pan, else the tree (the
-    /// Workspace tree's rule). Over the preview it moves the preview
-    /// cursor (or pans, horizontally). Never the hidden Workspace tree.
+    /// Workspace tree's rule, a tree at full width included). Over the
+    /// preview it moves the preview cursor (or pans, horizontally). Never
+    /// the hidden Workspace tree.
     fn explorer_wheel(&mut self, col: u16, row: u16, delta: i32, horizontal: bool) -> Effect {
         if !self.mouse_enabled {
             return Effect::None;
@@ -922,7 +913,7 @@ impl AppState {
         if horizontal {
             // As over the Workspace tree (`mouse_pan`): a shown file view
             // that can pan takes the pan, else the tree pans.
-            if self.explorer_preview_pan_max() > 0 {
+            if self.full_width_pane().is_none() && self.explorer_preview_pan_max() > 0 {
                 self.explorer_preview_pan(delta);
             } else {
                 self.pan_explorer_tree(delta);
@@ -1572,6 +1563,10 @@ impl AppState {
         let len = tab.files.len() as isize;
         let current = tab.active_file.unwrap_or(0) as isize;
         let next = (current + delta).rem_euclid(len) as usize;
+        // With one open file nothing changes, so the shown pane stays.
+        if tab.active_file != Some(next) {
+            self.show_at_full_width(SearchPane::File);
+        }
         let before = self.explorer_park_inner(tab_id);
         if let Some(tab) = self.tabs.get_explorer_id_mut(tab_id) {
             tab.active_file = Some(next);
@@ -1590,6 +1585,8 @@ impl AppState {
         let tab_id = tab.id;
         let before = Some(tab.files.remove(index).gen);
         tab.active_file = (!tab.files.is_empty()).then(|| index.saturating_sub(1));
+        self.show_at_full_width(SearchPane::File);
+        // Puts the focus back on the tree when no file is left.
         self.explorer_load_inner(tab_id, before);
         Some(self.explorer_reveal_and_check(tab_id, before))
     }
@@ -2197,6 +2194,7 @@ fn explorer_row_segments(row: &ExplorerRow, status: &ExplorerStatus, ascii: bool
         bold: false,
         dim: false,
         icon: None,
+        part: SegPart::default(),
     };
     let segs = if row.is_dir {
         let mut segs = dir_name_segments(&row.name, ascii);
@@ -2217,7 +2215,10 @@ fn explorer_row_segments(row: &ExplorerRow, status: &ExplorerStatus, ascii: bool
         NodeSegments {
             segments: vec![
                 file_type_seg(&row.rel, ascii),
-                plain(&row.name, SegRole::File),
+                TextSeg {
+                    part: SegPart::FileName,
+                    ..plain(&row.name, SegRole::File)
+                },
             ],
             trailing: Vec::new(),
         }

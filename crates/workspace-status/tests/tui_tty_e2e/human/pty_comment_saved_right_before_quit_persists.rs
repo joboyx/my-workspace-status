@@ -21,9 +21,9 @@ fn right_diff_focused(screen: &str) -> bool {
         && !comment_overlay(screen)
 }
 
-/// Enter on the Comment overlay and `q` in one write: the save runs on a
-/// worker, and quit comes before the loop spawns it. Quit must still write
-/// the comment to the store.
+/// Enter on the Comment overlay and the quit in one write (`q` back to the
+/// tree, then `q` twice): the save runs on a worker, and quit comes before
+/// the loop spawns it. Quit must still write the comment to the store.
 #[test]
 fn pty_comment_saved_right_before_quit_persists() {
     let (_root, workspace) = daily_workspace();
@@ -50,7 +50,7 @@ fn pty_comment_saved_right_before_quit_persists() {
         WAIT,
     );
 
-    tui.send_bytes(b"\rq");
+    tui.send_bytes(b"\rqqq");
     tui.wait_exit(WAIT);
     let stored = comment_store_text(&workspace);
     assert!(

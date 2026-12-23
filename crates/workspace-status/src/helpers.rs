@@ -83,6 +83,16 @@ pub const BUILTIN_BRANCH_PREFIXES: [(&str, BranchKind); 6] = [
     ("release/", BranchKind::Release),
 ];
 
+/// `branch` with no branch-kind prefix ([`BUILTIN_BRANCH_PREFIXES`]). A
+/// branch that is only the prefix, or has none, is unchanged.
+pub fn branch_without_kind(branch: &str) -> &str {
+    BUILTIN_BRANCH_PREFIXES
+        .iter()
+        .find_map(|(prefix, _)| branch.strip_prefix(prefix))
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(branch)
+}
+
 /// Config `branchPrefixes`: branch-name prefix → [`BranchKind`].
 pub type BranchPrefixes = BTreeMap<String, BranchKind>;
 

@@ -46,7 +46,7 @@ const HELP_GIT_ROWS: &[(&str, &str)] = &[
 
 const HELP_VIEW_ROWS: &[(&str, &str)] = &[
     ("i \\ M B", "inline / split · wrap · msg · blame"),
-    ("< >", "tree width"),
+    ("< > |", "tree width · full width"),
     ("t", "flat / tree · Staged split"),
     (". *", "show / hide hidden · focus this feature"),
     ("Ctrl-o w", "full-file · keep hunk in view · whitespace"),
@@ -69,7 +69,7 @@ const HELP_VIEW_ROWS: &[(&str, &str)] = &[
     ),
     ("?", "help"),
     ("Tab", "other pane"),
-    ("q", "quit"),
+    ("q", "back · twice: quit"),
     ("Ctrl-c Ctrl-c", "quit (press twice)"),
 ];
 

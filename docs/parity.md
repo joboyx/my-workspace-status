@@ -79,16 +79,19 @@ Lists of file rows: the workspace tree, the commit-file list (depth 1 right, dep
 | Feature | What | Tests |
 | --- | --- | --- |
 | `row-icons` | Rows paint devicons and status marks, and record icon hits for hover and pin popovers. | `commit_file_rows_record_icon_hits`, `file_row_badge_and_devicon_hits_cover_the_glyph_only`, `folder_summary_rows_paint_the_file_list_marks_flash_and_icon_hits`, `tree_rows_paint_the_same_icons_marks_flash_and_popovers_on_every_registry_tree_surface` |
+| `name-cut` | A label wider than its row is cut with `…`, never without a mark: the start and the end of a name stay (a file its extension), and the text beside the name (a rename source, a folder path) gives way first. One function cuts every list, `label_view`. A panned row is a plain window on the whole label. | `list_cuts_long_names_in_the_middle_on_every_registry_surface`, `tree_at_91_columns_tells_worktrees_of_one_ticket_apart`, `a_file_keeps_its_extension`, `text_beside_a_name_gives_way_first` |
 | `scroll` | Rows past the pane height scroll into view. | `folder_summary_scrolls_with_the_keys_and_wheel_and_resets_on_another_folder`, `list_vertical_bar_drags_and_track_click_jumps_on_every_registry_surface` |
 
-| Surface | Tab | Depth | Pane | Looks | Code anchors | `row-icons` | `scroll` |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `tree` | Workspace | 0 | left | boxed, flat | `draw_tree`, `tree_row_paint_segments` | supported | supported |
-| `files-d1` | Workspace | 1 | right | boxed, flat | `draw_right`, `draw_commit_file_list`, `commit_file_row_paint_segments` | supported | supported |
-| `files-d2` | Workspace | 2 | left | boxed, flat | `draw_commit_detail`, `draw_commit_file_list`, `commit_file_row_paint_segments` | supported | supported |
-| `compare-files` | Compare | - | left | boxed, flat | `draw_panes`, `draw_commit_file_list`, `commit_file_row_paint_segments` | supported | supported |
-| `summary` | Workspace 2, Compare | - | right | boxed, flat | `draw_folder_summary`, `folder_summary`, `summary_rows`, `summary_row_paint_segments_in`, `scroll_summary_by` | supported | supported |
-| `explorer-tree` | Explorer | - | left | boxed, flat | `draw_explorer_tree`, `explorer_row_segments`, `explorer_row_paint_segments` | supported | supported |
+| Surface | Tab | Depth | Pane | Looks | Code anchors | `row-icons` | `name-cut` | `scroll` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `tree` | Workspace | 0 | left | boxed, flat | `draw_tree`, `tree_row_paint_segments` | supported | supported | supported |
+| `files-d1` | Workspace | 1 | right | boxed, flat | `draw_right`, `draw_commit_file_list`, `commit_file_row_paint_segments` | supported | supported | supported |
+| `files-d2` | Workspace | 2 | left | boxed, flat | `draw_commit_detail`, `draw_commit_file_list`, `commit_file_row_paint_segments` | supported | supported | supported |
+| `compare-files` | Compare | - | left | boxed, flat | `draw_panes`, `draw_commit_file_list`, `commit_file_row_paint_segments` | supported | supported | supported |
+| `summary` | Workspace 2, Compare | - | right | boxed, flat | `draw_folder_summary`, `folder_summary`, `summary_rows`, `summary_row_paint_segments_in`, `scroll_summary_by` | supported | supported | supported |
+| `explorer-tree` | Explorer | - | left | boxed, flat | `draw_explorer_tree`, `explorer_row_segments`, `explorer_row_paint_segments` | supported | supported | supported |
+
+Other lists paint names outside these rows, and a cut there always shows `…` too. The branch pickers (`draw_branch_picker`, `draw_graph_focus_picker`, and `draw_compare_picker` for Diff vs branch) cut a branch name in the middle with `fit_name`, which shares the cut of `label_view`; the name keeps its prefix and is not compared with the other rows, and the filter matches the whole name (`branch_pickers_cut_long_names_in_the_middle`). A Diff vs commit row cuts its subject at the end. A graph ref chip is cut at its end (`[feature/ABC…]`, [graph.md](./graph.md)): the commit footer names the full ref. A PRs tab row cuts its repository path and title at the end to keep its columns: the detail pane names the branch.
 
 ### `line-viewers` — Line viewers
 
@@ -230,14 +233,15 @@ A press on a resize edge drags it: the tree / right pane divider and the in-diff
 | `divider` | A drag on the pane divider resizes the panes. | `flat_divider_pad_press_and_drag_resizes`, `resize_edges_drag_and_hover_on_every_registry_surface`, `explorer_flat_divider_pad_press_released_in_place_clicks_the_tree_row` |
 | `diff-rule` | A drag on the split-mode diff rule moves it. | `diff_split_rule_round_trips_through_the_fraction_boxed_and_flat`, `resize_edges_drag_and_hover_on_every_registry_surface` |
 | `hover` | The edge under the pointer lights. | `hovered_pane_divider_lights_the_left_pane_edge_boxed_and_flat`, `resize_edges_drag_and_hover_on_every_registry_surface` |
-| `keeps-cols` | The tree keeps its remembered column width when the terminal resizes; the shrink clamp does not overwrite it. | `pane_widths_keep_the_tree_columns_when_the_terminal_grows`, `pane_widths_clamp_a_shrink_and_give_the_columns_back`, `terminal_resize_keeps_the_tree_columns`, `stepwise_terminal_resize_keeps_the_launch_tree_columns_on_every_surface`, `the_first_pane_paint_fixes_the_capped_launch_tree_width`, `pty_tree_keeps_columns_on_resize`, `pty_tree_launch_width_caps_at_eighty_columns` |
+| `keeps-share` | The tree keeps its share of the width when the terminal resizes; the shrink clamp does not change the share, and only the default share is capped. | `a_tree_share_gives_its_columns_back`, `pane_widths_clamp_a_shrink_and_give_the_columns_back`, `terminal_resize_keeps_the_tree_share`, `stepwise_terminal_resize_keeps_the_tree_share_on_every_surface`, `only_the_default_tree_share_is_capped`, `pty_tree_keeps_its_share_on_resize`, `pty_tree_launch_width_caps_at_eighty_columns` |
+| `full-width` | The full-width key shows the focused pane alone at the full width, with no divider, and follows the focus. A key that changes the other pane moves the focus there first. | `full_width_shows_only_the_focused_pane_on_every_surface`, `the_full_width_pane_is_the_focused_one`, `a_tree_search_step_from_a_full_width_diff_shows_the_tree`, `a_diff_search_step_from_a_full_width_tree_shows_the_diff`, `commit_list_keys_from_a_full_width_diff_show_the_list`, `inner_file_keys_from_a_full_width_tree_show_the_file_pane`, `pty_full_width_pane_follows_the_focus` |
 
-| Surface | Tab | Depth | Pane | Looks | Code anchors | `divider` | `diff-rule` | `hover` | `keeps-cols` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `workspace` | Workspace | any | both | boxed, flat | `click_at`, `press_split_hit`, `hit_split`, `resize_edges_take_mouse`, `hovered_resize_edge` | supported | supported | supported | supported |
-| `compare` | Compare | - | both | boxed, flat | `click_at`, `press_split_hit`, `hit_split`, `resize_edges_take_mouse`, `hovered_resize_edge` | supported | supported | supported | supported |
-| `explorer` | Explorer | - | both | boxed, flat | `explorer_click`, `press_split_hit`, `hit_split`, `resize_edges_take_mouse`, `hovered_resize_edge`, `draw_explorer_tab` | supported | supported | supported | supported |
-| `prs-tab` | PRs | - | both | boxed, flat | `click_at`, `resize_edges_take_mouse`, `draw_prs_tab` | n/a: the detail pane takes a fixed third of the width | n/a: the PRs tab paints no diff | n/a: the PRs tab has no edge to drag | n/a: the detail pane takes a fixed third of the width |
+| Surface | Tab | Depth | Pane | Looks | Code anchors | `divider` | `diff-rule` | `hover` | `keeps-share` | `full-width` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `workspace` | Workspace | any | both | boxed, flat | `click_at`, `press_split_hit`, `hit_split`, `resize_edges_take_mouse`, `hovered_resize_edge` | supported | supported | supported | supported | supported |
+| `compare` | Compare | - | both | boxed, flat | `click_at`, `press_split_hit`, `hit_split`, `resize_edges_take_mouse`, `hovered_resize_edge` | supported | supported | supported | supported | supported |
+| `explorer` | Explorer | - | both | boxed, flat | `explorer_click`, `press_split_hit`, `hit_split`, `resize_edges_take_mouse`, `hovered_resize_edge`, `draw_explorer_tab` | supported | supported | supported | supported | supported |
+| `prs-tab` | PRs | - | both | boxed, flat | `click_at`, `resize_edges_take_mouse`, `draw_prs_tab` | n/a: the detail pane takes a fixed third of the width | n/a: the PRs tab paints no diff | n/a: the PRs tab has no edge to drag | n/a: the detail pane takes a fixed third of the width | n/a: the PRs tab lays out its own panes |
 
 ### `horizontal-pan` — Horizontal pan
 

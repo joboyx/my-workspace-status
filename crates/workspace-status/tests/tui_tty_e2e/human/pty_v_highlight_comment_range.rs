@@ -214,8 +214,8 @@ fn pty_v_esc_exits_highlight_without_comment() {
     );
     // Quit flushes any save that was asked for, so the empty store proves
     // that Esc asked for none.
-    tui.key('q');
-    tui.wait_exit(WAIT);
+    tui.esc();
+    tui.quit_from_root(WAIT);
     let stored = comment_store_text(&workspace);
     assert!(
         stored.trim().is_empty(),

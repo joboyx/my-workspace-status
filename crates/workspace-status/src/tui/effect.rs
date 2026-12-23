@@ -1088,6 +1088,8 @@ pub(crate) struct Interpreter {
     viewed_save_job: LatestOnly<()>,
     /// Comment-store save slot. Same rules as [`Self::viewed_save_job`].
     comment_save_job: LatestOnly<()>,
+    /// Tree-share save slot. Same rules as [`Self::viewed_save_job`].
+    tree_share_save_job: LatestOnly<()>,
     /// Latest host clipboard copy; a newer one replaces a waiting one, so
     /// the clipboard ends on the newest text. At most one job is queued or
     /// running.
@@ -1218,6 +1220,7 @@ impl Interpreter {
             doctor_job: LatestOnly::serial(UserTag::Doctor),
             viewed_save_job: LatestOnly::serial(UserTag::StoreSave(StoreKind::Viewed)),
             comment_save_job: LatestOnly::serial(UserTag::StoreSave(StoreKind::Comments)),
+            tree_share_save_job: LatestOnly::serial(UserTag::StoreSave(StoreKind::TreeShare)),
             clipboard_job: LatestOnly::serial(UserTag::Clipboard),
             osc52_writer: DEFAULT_OSC52_WRITER,
             clipboard_tool: DEFAULT_CLIPBOARD_TOOL,
@@ -2076,7 +2079,7 @@ impl Interpreter {
     /// search-in-files preview read, the focused line's blame, the card of
     /// an open commit popover off the graph, an older graph page for a
     /// pending blame reveal (dropped once the graph pane loses focus), and
-    /// the viewed / comment store saves the state asks for. Also tells the
+    /// the store saves the state asks for ([`StoreKind`]). Also tells the
     /// file watcher which file an Explorer tab shows.
     fn after_change(&mut self, state: &mut AppState) {
         self.queue_store_saves(state);
@@ -2096,7 +2099,7 @@ impl Interpreter {
 
     /// Queue a save of each store whose save the state asks for and that
     /// has none running ([`AppState::store_save_ready`]). The serial slot
-    /// holds at most one job per store file; the landing of a save calls
+    /// holds at most one job per store kind; the landing of a save calls
     /// this again for changes made while it ran.
     fn queue_store_saves(&mut self, state: &AppState) {
         for kind in StoreKind::ALL {
@@ -2112,6 +2115,7 @@ impl Interpreter {
         let slot = match kind {
             StoreKind::Viewed => &mut self.viewed_save_job,
             StoreKind::Comments => &mut self.comment_save_job,
+            StoreKind::TreeShare => &mut self.tree_share_save_job,
         };
         (slot, &mut self.sched)
     }

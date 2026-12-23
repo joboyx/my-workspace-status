@@ -17,7 +17,6 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::common::hscroll::TREE_HSCROLL_TAIL;
 use super::harness::{
     clipped_long_path_row, write_baseline_user_config, write_fresh_update_check, COLS, ROWS,
 };
@@ -337,9 +336,7 @@ impl DesktopSession {
                 return row;
             }
             if start.elapsed() >= timeout {
-                panic!(
-                    "timeout waiting for clipped long path on a tree row (no {TREE_HSCROLL_TAIL}):\n{screen}"
-                );
+                panic!("timeout waiting for clipped long path on a tree row:\n{screen}");
             }
             thread::sleep(Duration::from_millis(25));
         }

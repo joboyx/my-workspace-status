@@ -51,12 +51,13 @@ pub enum KeyStrokeOrigin {
     LegacyByte,
 }
 
-/// Last `g`-chord Press and whether a matching protocol release is due.
+/// Last Press of a `g`-chord key or of a command `q`, and whether a
+/// matching protocol release is due.
 ///
 /// VTE often sends all-keys CSI-u without event types, so press and
 /// release are both [`KeyEventKind::Press`]. A same-key Press inside
 /// [`G_CHORD_PROTOCOL_ECHO_MS`] is that release. A later same-key Press
-/// is a new tap (`gg`). A raw-byte Press is never an echo.
+/// is a new tap (`gg`, `q q`). A raw-byte Press is never an echo.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GChordEchoState {
     last: Option<(KeyCode, KeyModifiers)>,
@@ -140,17 +141,21 @@ fn same_g_chord_key(last: Option<(KeyCode, KeyModifiers)>, key: &KeyEvent) -> bo
     last.is_some_and(|(code, mods)| code == key.code && mods == key.modifiers)
 }
 
-fn records_g_chord_press(mode: InputMode, key: &KeyEvent) -> bool {
-    matches!(
-        mode,
-        InputMode::GPending { .. } | InputMode::PopoverGPending
-    ) || (matches!(
-        mode,
-        InputMode::Normal { .. }
-            | InputMode::ZPending { .. }
-            | InputMode::DiffVisual
-            | InputMode::Popover
-    ) && matches!(key.code, KeyCode::Char('g')))
+/// True when `key` in `mode` is a press whose typeless key-up must not act
+/// as a second press: a `g`-chord key, or a `q` that goes back, quits, or
+/// closes an overlay. Text fields record nothing.
+fn records_echo_press(mode: InputMode, key: &KeyEvent) -> bool {
+    match mode {
+        InputMode::GPending { .. } | InputMode::PopoverGPending => true,
+        InputMode::Normal { .. } | InputMode::ZPending { .. } | InputMode::DiffVisual => {
+            matches!(key.code, KeyCode::Char('g' | 'q'))
+        }
+        InputMode::Popover => key.code == KeyCode::Char('g'),
+        InputMode::Help | InputMode::BlameMenu | InputMode::Doctor => {
+            key.code == KeyCode::Char('q')
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -169,16 +174,17 @@ pub fn drop_protocol_dup_g_chord_press(
     drop_g_chord_echo(state, mode, event, KeyStrokeOrigin::Protocol)
 }
 
-/// Drop a protocol echo of a `g`-chord key. Record the Press when it
-/// arms or consumes [`InputMode::GPending`].
+/// Drop a protocol echo of a `g`-chord key or of a `q` that is a command.
+/// Record the Press when it arms or consumes [`InputMode::GPending`], or is
+/// such a `q`.
 ///
 /// A [`KeyStrokeOrigin::Protocol`] same-key Press inside
 /// [`G_CHORD_PROTOCOL_ECHO_MS`] is the release of that tap and is
 /// dropped. A later protocol same-key Press is a new tap. A
 /// [`KeyStrokeOrigin::LegacyByte`] same-key Press is a new tap. A real
 /// [`KeyEventKind::Release`] clears the echo so the next protocol Press
-/// is a new tap. Search, Quick Open, and other overlays do not record a
-/// typed `g`.
+/// is a new tap. Search, Quick Open, and other text fields do not record a
+/// typed `g` or `q`.
 ///
 /// Returns true when the caller must not dispatch (echo or Release).
 #[cfg(test)]
@@ -216,7 +222,7 @@ pub(crate) fn drop_g_chord_echo_at(
         return false;
     }
     if origin == KeyStrokeOrigin::LegacyByte {
-        if records_g_chord_press(mode, key) {
+        if records_echo_press(mode, key) {
             state.last = Some((key.code, key.modifiers));
             state.last_at = Some(now);
             state.awaiting_release = false;
@@ -232,7 +238,7 @@ pub(crate) fn drop_g_chord_echo_at(
             return true;
         }
     }
-    if records_g_chord_press(mode, key) {
+    if records_echo_press(mode, key) {
         state.last = Some((key.code, key.modifiers));
         state.last_at = Some(now);
         state.awaiting_release = true;

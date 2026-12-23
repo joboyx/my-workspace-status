@@ -89,10 +89,10 @@ fn pty_semicolon_save_names_failure_when_unwritable() {
     let _ = fs::remove_dir_all(blocker_root);
 }
 
-/// Enter and `q` in one write on an unwritable comment store: the save
-/// fails inside the quit flush, after the last frame. Once the terminal is
-/// restored, `ws` must name the lost comment on stderr (the PTY), and still
-/// exit 0.
+/// Enter and the quit in one write (`q` back to the tree, then `q` twice)
+/// on an unwritable comment store: the save fails inside the quit flush,
+/// after the last frame. Once the terminal is restored, `ws` must name the
+/// lost comment on stderr (the PTY), and still exit 0.
 #[test]
 fn pty_comment_save_failed_at_quit_is_named_on_stderr() {
     let (_root, workspace) = daily_workspace();
@@ -120,7 +120,7 @@ fn pty_comment_save_failed_at_quit_is_named_on_stderr() {
         WAIT,
     );
 
-    tui.send_bytes(b"\rq");
+    tui.send_bytes(b"\rqqq");
     tui.wait_exit(WAIT);
     let expected = "comment changes since the last save are lost";
     let start = std::time::Instant::now();
