@@ -15900,6 +15900,72 @@ fn branch_picker_paints_the_create_row_last() {
     assert!(!text.contains("No matching branches"), "{text}");
 }
 
+#[test]
+fn branch_pickers_cut_long_names_in_the_middle() {
+    use crate::git::LocalBranch;
+    use crate::tui::branches::BranchPickerState;
+    use crate::tui::graph_focus::GraphFocusPickerState;
+    let branches = || {
+        ["csv", "pdf"]
+            .map(|end| LocalBranch {
+                name: format!("feature/ABC-123-invoice-monthly-export-as-{end}"),
+                current: false,
+                authordate: 0,
+            })
+            .to_vec()
+    };
+    let assert_rows = |state: &mut AppState, rows: &[&str]| {
+        let mut terminal = Terminal::new(TestBackend::new(50, 20)).unwrap();
+        draw_state(&mut terminal, state);
+        let text = buffer_text(&terminal);
+        for row in rows {
+            assert!(text.contains(row), "{row:?} in:\n{text}");
+        }
+    };
+    let mut state = app_state(&[repo("app", false)]);
+
+    let commit = Some("aaa1111bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".to_string());
+    let mut checkout = BranchPickerState::from_names(
+        "app".into(),
+        branches().into_iter().map(|branch| branch.name).collect(),
+        commit,
+        Vec::new(),
+    );
+    checkout.set_filter("feature/ABC-123-invoice-monthly-export-as-".into());
+    state.branch_picker = Some(checkout);
+    assert_rows(
+        &mut state,
+        &[
+            "❯   feature/ABC-123-inv…thly-export-as-csv │",
+            "    feature/ABC-123-inv…thly-export-as-pdf │",
+            "    + create branch featu…t-as- at aaa1111 │",
+        ],
+    );
+    state.branch_picker = None;
+
+    state.graph_focus_picker = Some(GraphFocusPickerState::new("app".into(), branches(), &[]));
+    assert_rows(
+        &mut state,
+        &[
+            "❯ [ ]   feature/ABC-123-i…ly-export-as-csv │",
+            "  [ ]   feature/ABC-123-i…ly-export-as-pdf │",
+        ],
+    );
+    state.graph_focus_picker = None;
+
+    state.compare_picker = Some(ComparePickerState::Branch(BranchPickerState::new(
+        "app".into(),
+        branches(),
+    )));
+    assert_rows(
+        &mut state,
+        &[
+            "❯   feature/ABC-123-inv…thly-export-as-csv │",
+            "    feature/ABC-123-inv…thly-export-as-pdf │",
+        ],
+    );
+}
+
 /// Hidden body line of the `src/a.rs` diff in the folder-summary tests.
 const SUMMARY_DIFF_BODY: &str = "summary-hidden-body";
 

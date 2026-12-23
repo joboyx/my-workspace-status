@@ -91,7 +91,7 @@ Lists of file rows: the workspace tree, the commit-file list (depth 1 right, dep
 | `summary` | Workspace 2, Compare | - | right | boxed, flat | `draw_folder_summary`, `folder_summary`, `summary_rows`, `summary_row_paint_segments_in`, `scroll_summary_by` | supported | supported | supported |
 | `explorer-tree` | Explorer | - | left | boxed, flat | `draw_explorer_tree`, `explorer_row_segments`, `explorer_row_paint_segments` | supported | supported | supported |
 
-Two more lists paint names and keep their own cut, always marked with `…`. A graph ref chip is cut at its end (`[feature/ABC…]`, [graph.md](./graph.md)): the commit footer names the full ref. A PRs tab row cuts its repository path and title at the end to keep its columns: the detail pane names the branch.
+Other lists paint names outside these rows, and a cut there always shows `…` too. The branch pickers (`draw_branch_picker`, `draw_graph_focus_picker`, and `draw_compare_picker` for Diff vs branch) cut a branch name in the middle with `fit_name`, which shares the cut of `label_view`; the name keeps its prefix and is not compared with the other rows, and the filter matches the whole name (`branch_pickers_cut_long_names_in_the_middle`). A Diff vs commit row cuts its subject at the end. A graph ref chip is cut at its end (`[feature/ABC…]`, [graph.md](./graph.md)): the commit footer names the full ref. A PRs tab row cuts its repository path and title at the end to keep its columns: the detail pane names the branch.
 
 ### `line-viewers` — Line viewers
 

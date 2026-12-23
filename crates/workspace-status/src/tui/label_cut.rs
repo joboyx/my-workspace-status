@@ -6,7 +6,11 @@
 //! end of a name outlast its middle, so two long names that share a ticket
 //! or a folder stay tellable apart. All widths are display columns.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::iter::once_with;
 use std::ops::Range;
+use std::rc::Rc;
 
 use crate::helpers::{branch_without_kind, extract_ticket_id, visible_width};
 
@@ -61,25 +65,49 @@ impl SegPart {
     }
 }
 
-/// How the name of one checkout relates to the names of its siblings
+/// The name of one checkout among the names of its siblings
 /// ([`checkout_names`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CheckoutName {
     /// Columns of the branch-kind prefix a narrow row drops. `0` for a name
-    /// with none, and for a name that equals a sibling's without it.
+    /// with none, and for a name that reads as a sibling's without it.
     kind_cols: usize,
-    /// What the name, less `kind_cols`, shares with each sibling.
-    siblings: Vec<SharedCols>,
+    /// Place of the name in its family.
+    index: usize,
+    family: Rc<Family>,
 }
 
-/// Columns two names have in common.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct SharedCols {
-    /// At the start: the names differ at this column.
-    start: usize,
-    /// At the end.
-    end: usize,
+impl CheckoutName {
+    /// The cut of `name`, this checkout's name less its dropped prefix, to
+    /// `width` columns. `None` for a checkout that was never named.
+    fn cut(&self, name: &str, width: usize) -> Option<Vec<Piece>> {
+        if self.family.names.get(self.index)? != name {
+            return None;
+        }
+        let mut cuts = self.family.cuts.borrow_mut();
+        let cuts = cuts
+            .entry(width)
+            .or_insert_with(|| cut_family(&self.family.names, width));
+        Some(cuts[self.index].clone())
+    }
 }
+
+/// The names of sibling checkouts, each less the prefix it drops.
+#[derive(Debug, Default)]
+struct Family {
+    names: Vec<String>,
+    /// The cut of every name by width. A frame that paints a width again
+    /// compares no names.
+    cuts: RefCell<BTreeMap<usize, Vec<Vec<Piece>>>>,
+}
+
+impl PartialEq for Family {
+    fn eq(&self, other: &Self) -> bool {
+        self.names == other.names
+    }
+}
+
+impl Eq for Family {}
 
 /// The [`CheckoutName`] of each of `names`, the labels of sibling checkouts.
 pub fn checkout_names(names: &[&str]) -> Vec<CheckoutName> {
@@ -87,9 +115,9 @@ pub fn checkout_names(names: &[&str]) -> Vec<CheckoutName> {
         .iter()
         .map(|name| {
             let bare = branch_without_kind(name);
-            let ambiguous = names
-                .iter()
-                .any(|other| other != name && branch_without_kind(other) == bare);
+            let ambiguous = names.iter().any(|other| {
+                other != name && (*other == bare || branch_without_kind(other) == bare)
+            });
             if ambiguous {
                 name
             } else {
@@ -97,29 +125,20 @@ pub fn checkout_names(names: &[&str]) -> Vec<CheckoutName> {
             }
         })
         .collect();
+    let family = Rc::new(Family {
+        names: shown.iter().map(|name| name.to_string()).collect(),
+        cuts: RefCell::default(),
+    });
     names
         .iter()
         .zip(&shown)
-        .map(|(name, text)| CheckoutName {
+        .enumerate()
+        .map(|(index, (name, text))| CheckoutName {
             kind_cols: visible_width(name) - visible_width(text),
-            siblings: shown
-                .iter()
-                .filter(|other| *other != text)
-                .map(|other| SharedCols {
-                    start: shared_cols(text.chars(), other.chars()),
-                    end: shared_cols(text.chars().rev(), other.chars().rev()),
-                })
-                .collect(),
+            index,
+            family: Rc::clone(&family),
         })
         .collect()
-}
-
-/// Columns of the characters `a` and `b` have in common before they differ.
-fn shared_cols(a: impl Iterator<Item = char>, b: impl Iterator<Item = char>) -> usize {
-    a.zip(b)
-        .take_while(|(a, b)| a == b)
-        .map(|(ch, _)| char_cols(ch))
-        .sum()
 }
 
 fn char_cols(ch: char) -> usize {
@@ -166,6 +185,20 @@ pub fn label_view(segs: &[TextSeg], offset: usize, width: usize) -> Vec<TextSeg>
         }
     }
     out
+}
+
+/// `name` in a list with `width` columns for it: cut in the middle when it
+/// does not fit. The branch pickers paint their rows with it. The prefix of
+/// a branch name stays: these lists mix every kind of branch.
+pub fn fit_name(name: &str, width: usize) -> String {
+    if width == 0 {
+        return String::new();
+    }
+    if visible_width(name) <= width {
+        return name.to_string();
+    }
+    let glyphs = glyphs_of(name);
+    cut_text(&glyphs, &middle_cut(name, &glyphs, &SegPart::Name, width))
 }
 
 /// `segs` from column `offset`, at most `width` columns.
@@ -320,17 +353,128 @@ fn cut_label(runs: &[LabelRun<'_>], width: usize) -> Vec<Piece> {
     shown.into_iter().flatten().collect()
 }
 
-/// Cut `name` in the middle, to `width` columns with the mark.
+/// Cut `name` to `width` columns with the mark: a checkout name beside its
+/// siblings ([`cut_family`]), any other in the middle.
+fn cut_name(name: &str, part: &SegPart, width: usize) -> Vec<Piece> {
+    let beside_siblings = match part {
+        SegPart::Checkout(checkout) => checkout.cut(name, width),
+        _ => None,
+    };
+    beside_siblings.unwrap_or_else(|| {
+        let glyphs = glyphs_of(name);
+        pieces_of(&glyphs, &middle_cut(name, &glyphs, part, width))
+    })
+}
+
+/// Cut each of `names`, sibling checkouts, to `width` columns.
+///
+/// A cut is good when no sibling's name could be cut to the same text, so
+/// two rows differ also when their widths do. Each name takes the first
+/// good one of: the middle cut, the cut that keeps the columns where it
+/// departs from its siblings, and every cut of [`other_cuts`].
+///
+/// A name can have no good cut: `aaaa…` beside a longer run of `a`, or more
+/// differences than the width has columns for. It then takes the first cut
+/// that no earlier sibling shows at this width, and reads as a sibling only
+/// when there are more such names than cuts.
+///
+/// A name as wide as `width` is cut too: its mark stands for the hidden text
+/// beside it ([`cut_label`]).
+fn cut_family(names: &[String], width: usize) -> Vec<Vec<Piece>> {
+    let family: Vec<Vec<Glyph<'_>>> = names.iter().map(|name| glyphs_of(name)).collect();
+    let mut taken: Vec<String> = Vec::new();
+    names
+        .iter()
+        .zip(&family)
+        .map(|(name, glyphs)| {
+            if visible_width(name) < width {
+                return pieces_of(glyphs, &vec![true; glyphs.len()]);
+            }
+            let siblings: Vec<&[Glyph<'_>]> = family
+                .iter()
+                .filter(|other| *other != glyphs)
+                .map(Vec::as_slice)
+                .collect();
+            let ticket = ticket_glyphs(name, glyphs);
+            let differences = || keep_differences(glyphs, &siblings, ticket, width);
+            let cuts = || {
+                once_with(|| middle_cut(name, glyphs, &SegPart::Name, width))
+                    .chain(once_with(differences))
+                    .chain(other_cuts(glyphs, ticket, width))
+                    .filter(|kept| kept.contains(&false))
+            };
+            let good = cuts().find(|kept| {
+                !siblings
+                    .iter()
+                    .any(|sibling| could_read_as(glyphs, kept, sibling))
+            });
+            let kept = good.unwrap_or_else(|| {
+                let kept = cuts()
+                    .find(|kept| !taken.contains(&cut_text(glyphs, kept)))
+                    .unwrap_or_else(differences);
+                taken.push(cut_text(glyphs, &kept));
+                kept
+            });
+            pieces_of(glyphs, &kept)
+        })
+        .collect()
+}
+
+/// One character of a name with the zero-width characters after it. A cut
+/// shows or hides it whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Glyph<'a> {
+    text: &'a str,
+    cols: usize,
+}
+
+fn glyphs_of(name: &str) -> Vec<Glyph<'_>> {
+    let mut starts: Vec<usize> = name
+        .char_indices()
+        .filter(|(at, ch)| *at == 0 || char_cols(*ch) > 0)
+        .map(|(at, _)| at)
+        .collect();
+    starts.push(name.len());
+    starts
+        .windows(2)
+        .map(|ends| &name[ends[0]..ends[1]])
+        .map(|text| Glyph {
+            text,
+            cols: visible_width(text),
+        })
+        .collect()
+}
+
+/// Glyphs of `name` up to the end of its ticket id, `0` without one.
+fn ticket_glyphs(name: &str, glyphs: &[Glyph<'_>]) -> usize {
+    let Some(ticket) = extract_ticket_id(name) else {
+        return 0;
+    };
+    let end = name.find(ticket).map_or(0, |at| at + ticket.len());
+    let mut bytes = 0;
+    glyphs
+        .iter()
+        .take_while(|glyph| {
+            bytes += glyph.text.len();
+            bytes <= end
+        })
+        .count()
+}
+
+fn cols_of(glyphs: &[Glyph<'_>]) -> usize {
+    glyphs.iter().map(|glyph| glyph.cols).sum()
+}
+
+/// The glyphs a cut of `name` in the middle keeps in `width` columns.
 ///
 /// The start and the end share the columns. The start keeps a ticket id
 /// whole, and the end keeps the extension of a file name, each when it
-/// fits. A checkout name that would then read as a sibling's shows the
-/// columns where they differ instead ([`keep_differences`]).
-fn cut_name(name: &str, part: &SegPart, width: usize) -> Vec<Piece> {
+/// fits.
+fn middle_cut(name: &str, glyphs: &[Glyph<'_>], part: &SegPart, width: usize) -> Vec<bool> {
     let keep = width - 1;
-    let ticket = ticket_end_col(name).filter(|cols| *cols <= keep);
     let mut end = keep / 2;
-    if let Some(ticket) = ticket {
+    let ticket = cols_of(&glyphs[..ticket_glyphs(name, glyphs)]);
+    if ticket <= keep {
         end = end.min(keep - ticket);
     }
     if *part == SegPart::FileName {
@@ -340,92 +484,191 @@ fn cut_name(name: &str, part: &SegPart, width: usize) -> Vec<Piece> {
         }
     }
     let start = keep - end;
-    let cols = visible_width(name);
-    if let SegPart::Checkout(checkout) = part {
-        let siblings = &checkout.siblings;
-        if siblings.iter().any(|s| s.start >= start && s.end >= end) {
-            return pieces_of(
-                name,
-                &keep_differences(cols, siblings, ticket.unwrap_or(0), width),
-            );
-        }
-    }
-    let mut kept = vec![false; cols];
-    kept[..start].fill(true);
-    kept[cols - end..].fill(true);
-    pieces_of(name, &kept)
+    let cols = cols_of(glyphs);
+    let mut col = 0;
+    glyphs
+        .iter()
+        .map(|glyph| {
+            let from = col;
+            col += glyph.cols;
+            col <= start || from >= cols - end
+        })
+        .collect()
 }
 
-/// Column after the ticket id in `name`.
-fn ticket_end_col(name: &str) -> Option<usize> {
-    let ticket = extract_ticket_id(name)?;
-    let at = name.find(ticket)?;
-    Some(visible_width(&name[..at + ticket.len()]))
-}
-
-/// Columns of a name `cols` wide to keep in `width` columns so that it
-/// reads different from each of `siblings`.
+/// The glyphs of a name to keep in `width` columns so that it shows where
+/// it departs from each of `siblings`.
 ///
-/// Every column where the name departs from a sibling comes first, then the
-/// ticket id (the first `ticket` columns) and the last column. What is left
-/// goes in turn to the text after each of those columns and to the end of
-/// the name.
+/// Those glyphs come first, then the ticket id (the first `ticket` glyphs)
+/// and the last glyph. What is left goes in turn to the text after each of
+/// those places and to the end of the name.
 fn keep_differences(
-    cols: usize,
-    siblings: &[SharedCols],
+    glyphs: &[Glyph<'_>],
+    siblings: &[&[Glyph<'_>]],
     ticket: usize,
     width: usize,
 ) -> Vec<bool> {
-    let mut kept = vec![false; cols];
-    let mut points: Vec<usize> = siblings
+    let last = glyphs.len() - 1;
+    let mut places: Vec<Range<usize>> = siblings
         .iter()
-        .map(|sibling| sibling.start)
-        .filter(|col| *col < cols)
+        .map(|sibling| difference(glyphs, sibling))
+        .filter(|place| !place.is_empty())
         .collect();
-    points.sort_unstable();
-    points.dedup();
-    for col in points.iter().copied().chain(0..ticket).chain([cols - 1]) {
-        keep_col(&mut kept, col, width);
+    places.sort_unstable_by_key(|place| (place.start, place.end));
+    places.dedup();
+    let mut kept = vec![false; glyphs.len()];
+    let wanted = places.iter().cloned().flatten();
+    for index in wanted.chain(0..ticket).chain([last]) {
+        keep_glyph(&mut kept, index, glyphs, width);
     }
     loop {
         let mut grew = false;
-        for &point in &points {
-            let next = (point..cols).find(|col| !kept[*col]);
-            grew |= next.is_some_and(|col| keep_col(&mut kept, col, width));
+        for place in &places {
+            let next = (place.start..=last).find(|index| !kept[*index]);
+            grew |= next.is_some_and(|index| keep_glyph(&mut kept, index, glyphs, width));
         }
-        let before_end = (0..cols).rev().find(|col| !kept[*col]);
-        grew |= before_end.is_some_and(|col| keep_col(&mut kept, col, width));
+        let before_end = (0..=last).rev().find(|index| !kept[*index]);
+        grew |= before_end.is_some_and(|index| keep_glyph(&mut kept, index, glyphs, width));
         if !grew {
             return kept;
         }
     }
 }
 
-/// Keep `col` too when the text then still fits in `width` columns.
-fn keep_col(kept: &mut [bool], col: usize, width: usize) -> bool {
-    let was = std::mem::replace(&mut kept[col], true);
-    // A gap of any width costs the one column of its mark.
-    let marks = kept.chunk_by(|a, b| a == b).filter(|run| !run[0]).count();
-    if kept.iter().filter(|kept| **kept).count() + marks > width {
-        kept[col] = was;
-    }
-    kept[col] && !was
+/// The glyphs of `name` that show it is not `sibling`: the first one that
+/// differs. When the text up to there repeats at the end of the shared
+/// tail (`step-1-` beside `step-11-`), the whole repeat, since a part of it
+/// reads the same in both names. Empty when `sibling` starts with `name`.
+fn difference(name: &[Glyph<'_>], sibling: &[Glyph<'_>]) -> Range<usize> {
+    let shared = |pairs: &mut dyn Iterator<Item = (&Glyph<'_>, &Glyph<'_>)>| {
+        pairs.take_while(|(a, b)| a == b).count()
+    };
+    let start = shared(&mut name.iter().zip(sibling));
+    let end = shared(&mut name.iter().rev().zip(sibling.iter().rev()));
+    let before_tail = (name.len() - end).saturating_sub(1);
+    before_tail.min(start)..(start + 1).min(name.len())
 }
 
-/// The pieces of `text` for its `kept` columns. A wide glyph shows only
-/// when all its columns do.
-fn pieces_of(text: &str, kept: &[bool]) -> Vec<Piece> {
+/// Cuts of a name to `width` columns that keep its start, one more stretch,
+/// and its end, then the same with a longer stretch in place of the end.
+///
+/// Starts that hold the ticket id (the first `ticket` glyphs) come before
+/// shorter ones.
+fn other_cuts<'a>(
+    glyphs: &'a [Glyph<'a>],
+    ticket: usize,
+    width: usize,
+) -> impl Iterator<Item = Vec<bool>> + 'a {
+    let count = glyphs.len();
+    [3, 0].into_iter().flat_map(move |end| {
+        (ticket..count)
+            .chain(0..ticket)
+            .filter_map(move |start| {
+                // A mark on each side of the stretch.
+                let shown = cols_of(&glyphs[..start]) + cols_of(&glyphs[count - end.min(count)..]);
+                Some((start, width.checked_sub(shown + 2)?))
+            })
+            .flat_map(move |(start, room)| {
+                (start + 1..count.saturating_sub(end)).map(move |from| {
+                    let mut left = room;
+                    let stretch = glyphs[from..]
+                        .iter()
+                        .take_while(|glyph| {
+                            let fits = glyph.cols <= left;
+                            left = left.saturating_sub(glyph.cols);
+                            fits
+                        })
+                        .count();
+                    (0..count)
+                        .map(|index| {
+                            index < start
+                                || (from..from + stretch).contains(&index)
+                                || index >= count - end
+                        })
+                        .collect()
+                })
+            })
+    })
+}
+
+/// Keep the glyph at `index` too when the text then still fits in `width`
+/// columns.
+fn keep_glyph(kept: &mut [bool], index: usize, glyphs: &[Glyph<'_>], width: usize) -> bool {
+    let was = std::mem::replace(&mut kept[index], true);
+    if !fits(kept, glyphs, width) {
+        kept[index] = was;
+    }
+    kept[index] && !was
+}
+
+/// Whether the `kept` glyphs and their marks fit in `width` columns.
+fn fits(kept: &[bool], glyphs: &[Glyph<'_>], width: usize) -> bool {
+    // A gap of any width costs the one column of its mark.
+    let marks = kept.chunk_by(|a, b| a == b).filter(|run| !run[0]).count();
+    let shown: usize = kept
+        .iter()
+        .zip(glyphs)
+        .filter(|(kept, _)| **kept)
+        .map(|(_, glyph)| glyph.cols)
+        .sum();
+    shown + marks <= width
+}
+
+/// Whether some cut of `sibling`, or the whole of it, reads as the `kept`
+/// glyphs of a name with a mark for each gap.
+fn could_read_as(glyphs: &[Glyph<'_>], kept: &[bool], sibling: &[Glyph<'_>]) -> bool {
+    // Where in `sibling` the text after the runs so far can start.
+    let mut at = 0;
+    let mut index = 0;
+    let mut after_gap = false;
+    for run in kept.chunk_by(|a, b| a == b) {
+        let text = &glyphs[index..index + run.len()];
+        index += run.len();
+        if !run[0] {
+            // A mark stands for one glyph or more.
+            at += 1;
+            after_gap = true;
+            continue;
+        }
+        let rest = sibling.get(at..).unwrap_or(&[]);
+        let found = if index == glyphs.len() && after_gap {
+            rest.ends_with(text).then(|| rest.len() - text.len())
+        } else if after_gap {
+            rest.windows(text.len()).position(|window| window == text)
+        } else {
+            rest.starts_with(text).then_some(0)
+        };
+        let Some(found) = found else {
+            return false;
+        };
+        at += found + text.len();
+    }
+    at <= sibling.len()
+}
+
+/// The text of the `kept` glyphs with a mark for each gap.
+fn cut_text(glyphs: &[Glyph<'_>], kept: &[bool]) -> String {
+    let mut text = String::new();
+    for (index, glyph) in glyphs.iter().enumerate() {
+        if kept[index] {
+            text.push_str(glyph.text);
+        } else if index == 0 || kept[index - 1] {
+            text.push_str(ELLIPSIS);
+        }
+    }
+    text
+}
+
+/// The pieces of a text for its `kept` glyphs, in columns.
+fn pieces_of(glyphs: &[Glyph<'_>], kept: &[bool]) -> Vec<Piece> {
     let mut pieces: Vec<Piece> = Vec::new();
     let mut col = 0;
-    for ch in text.chars() {
-        let end = col + char_cols(ch);
-        let keep = kept[col..end].iter().all(|kept| *kept);
+    for (glyph, keep) in glyphs.iter().zip(kept) {
+        let end = col + glyph.cols;
         match pieces.last_mut() {
-            // A zero-width character belongs to the glyph before it.
-            Some(_) if end == col => {}
-            Some(Piece::Keep(range)) if keep => range.end = end,
+            Some(Piece::Keep(range)) if *keep => range.end = end,
             Some(Piece::Cut(_)) if !keep => {}
-            _ if keep => pieces.push(Piece::Keep(col..end)),
+            _ if *keep => pieces.push(Piece::Keep(col..end)),
             _ => pieces.push(Piece::Cut(col)),
         }
         col = end;

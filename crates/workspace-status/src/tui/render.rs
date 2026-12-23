@@ -63,7 +63,7 @@ use super::icons::{
     IconSpec, CURSOR_BAR, CURSOR_BAR_INACTIVE, FOLD_COLLAPSED, FOLD_COLLAPSED_ASCII, FOLD_EXPANDED,
     FOLD_EXPANDED_ASCII,
 };
-use super::label_cut::{label_view, slice_segs, SegPart};
+use super::label_cut::{fit_name, label_view, slice_segs, SegPart};
 use super::line_blame::{fit_annotation, relative_age, short_sha, BlameSide, BLAME_MENU_ROWS};
 use super::ops::RevertScope;
 use super::outage::outage_header_text;
@@ -6523,8 +6523,13 @@ fn draw_compare_picker(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let window = picker.window_labels(start, max_rows);
     // One line per row: the overlay height counts rows, so a label wider
     // than the box (borders, padding, `❯ ` and its two-space indent) is cut
-    // with an ellipsis instead of wrapping.
+    // with an ellipsis instead of wrapping: a branch name in the middle, a
+    // commit subject at its end.
     let label_cols = usize::from(area.width).saturating_sub(4 + 4);
+    let fit_label = match picker {
+        ComparePickerState::Branch(_) => fit_name,
+        ComparePickerState::Commit(_) => fit_with_ellipsis,
+    };
     let filter = if picker.filter().is_empty() {
         "…"
     } else {
@@ -6576,7 +6581,7 @@ fn draw_compare_picker(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
                         .bg(row_bg),
                 ),
                 Span::styled(
-                    format!("  {}", fit_with_ellipsis(label, label_cols)),
+                    format!("  {}", fit_label(label, label_cols)),
                     Style::default().fg(name_fg).bg(row_bg),
                 ),
             ]));
@@ -6626,6 +6631,8 @@ fn draw_branch_picker(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .collect::<Vec<_>>();
     // The create row sits after the last branch, inside the same window.
     let create_painted = create.is_some() && visible.len() < start + max_rows;
+    // Room beside the borders and their padding.
+    let inner_cols = usize::from(area.width).saturating_sub(4);
     let filter = if picker.filter.is_empty() {
         "…"
     } else {
@@ -6702,7 +6709,10 @@ fn draw_branch_picker(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
                         .bg(row_bg),
                 ),
                 Span::styled(
-                    format!("{mark}{}", branch.name),
+                    format!(
+                        "{mark}{}",
+                        fit_name(&branch.name, inner_cols.saturating_sub(4))
+                    ),
                     Style::default().fg(name_fg).bg(row_bg),
                 ),
             ]));
@@ -6712,6 +6722,7 @@ fn draw_branch_picker(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
                 name,
                 picker.commit_id.as_deref(),
                 picker.on_create_row(),
+                inner_cols,
                 palette,
                 accent,
             ));
@@ -6743,11 +6754,13 @@ fn draw_branch_picker(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 }
 
 /// `+ create branch <name>` (graph picker: `… at <short>`) after the
-/// branch rows. Accent on the cursor, muted otherwise.
+/// branch rows, the name cut to a row of `cols` columns. Accent on the
+/// cursor, muted otherwise.
 fn branch_create_row(
     name: &str,
     commit_id: Option<&str>,
     selected: bool,
+    cols: usize,
     palette: Palette,
     accent: Color,
 ) -> Line<'static> {
@@ -6757,6 +6770,9 @@ fn branch_create_row(
         palette.panel
     };
     let label_fg = if selected { accent } else { palette.muted };
+    let label = "  + create branch ";
+    let at = commit_id.map_or(String::new(), |id| format!(" at {}", short_id(id)));
+    let name_cols = cols.saturating_sub(2 + visible_width(label) + visible_width(&at));
     let mut spans = vec![
         Span::styled(
             if selected { "❯ " } else { "  " }.to_string(),
@@ -6768,23 +6784,17 @@ fn branch_create_row(
                 })
                 .bg(row_bg),
         ),
+        Span::styled(label, Style::default().fg(label_fg).bg(row_bg)),
         Span::styled(
-            "  + create branch ".to_string(),
-            Style::default().fg(label_fg).bg(row_bg),
-        ),
-        Span::styled(
-            name.to_string(),
+            fit_name(name, name_cols),
             Style::default()
                 .fg(label_fg)
                 .bg(row_bg)
                 .add_modifier(Modifier::BOLD),
         ),
     ];
-    if let Some(id) = commit_id {
-        spans.push(Span::styled(
-            format!(" at {}", short_id(id)),
-            Style::default().fg(label_fg).bg(row_bg),
-        ));
+    if !at.is_empty() {
+        spans.push(Span::styled(at, Style::default().fg(label_fg).bg(row_bg)));
     }
     Line::from(spans)
 }
@@ -6832,6 +6842,8 @@ fn draw_graph_focus_picker(frame: &mut Frame<'_>, area: Rect, state: &AppState) 
         Span::styled("  filter: ", Style::default().fg(palette.muted)),
         Span::styled(filter.to_string(), Style::default().fg(palette.cursor)),
     ]);
+    // Room beside the borders, their padding, `❯ `, `[x] `, and `* `.
+    let name_cols = usize::from(area.width).saturating_sub(4 + 8);
     let mut rows = Vec::new();
     if window.is_empty() {
         rows.push(Line::from(Span::styled(
@@ -6870,7 +6882,7 @@ fn draw_graph_focus_picker(frame: &mut Frame<'_>, area: Rect, state: &AppState) 
                         .bg(row_bg),
                 ),
                 Span::styled(
-                    format!("{mark}{current}{}", branch.name),
+                    format!("{mark}{current}{}", fit_name(&branch.name, name_cols)),
                     Style::default().fg(name_fg).bg(row_bg),
                 ),
             ]));

@@ -118,8 +118,42 @@ fn siblings_that_differ_only_in_their_kind_keep_it() {
     }
 }
 
-/// Every pair of a family of similar names reads different at every width
-/// from 16 columns, and no name is wider than its room.
+/// Fails when two of `names` read the same at a width from 16 columns to
+/// the longest name, or when a label is wider than its room.
+fn assert_siblings_read_different(names: &[&str]) {
+    let longest = names.iter().map(|name| visible_width(name)).max();
+    for width in 16..=longest.unwrap_or(0) {
+        let shown = checkouts(names, width);
+        for (index, label) in shown.iter().enumerate() {
+            assert!(visible_width(label) <= width, "{width} columns: {label}");
+            assert!(
+                !shown[..index].contains(label),
+                "{width} columns: {names:?} read {shown:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn siblings_that_repeat_a_part_of_the_name_read_different() {
+    assert_siblings_read_different(&[
+        "feature/ABC-123-step-1-invoice-export",
+        "feature/ABC-123-step-11-invoice-export",
+    ]);
+    assert_siblings_read_different(&[
+        "feature/ABC-123-report-v2-export-csv",
+        "feature/ABC-123-report-v2-v2-export-csv",
+    ]);
+}
+
+#[test]
+fn siblings_that_differ_in_a_wide_glyph_read_different() {
+    assert_siblings_read_different(&[
+        "feature/ABC-123-aa界monthly-export",
+        "feature/ABC-123-aa表monthly-export",
+    ]);
+}
+
 #[test]
 fn siblings_never_read_the_same_from_sixteen_columns() {
     let mut names = Vec::new();
@@ -133,15 +167,61 @@ fn siblings_never_read_the_same_from_sixteen_columns() {
         }
     }
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    for width in 16..60 {
-        let mut shown = checkouts(&names, width);
-        for label in &shown {
-            assert!(visible_width(label) <= width, "{width} columns: {label}");
+    assert_siblings_read_different(&names);
+
+    let mut random = Random(0x5eed);
+    for _ in 0..100 {
+        let family = random.family();
+        let names: Vec<&str> = family.iter().map(String::as_str).collect();
+        assert_siblings_read_different(&names);
+    }
+}
+
+/// Fixed-seed source of sibling names.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, limit: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as usize % limit
+    }
+
+    fn word(&mut self) -> &'static str {
+        const WORDS: [&str; 12] = [
+            "step-", "1", "11-", "v2-", "v2-", "export-", "monthly-", "a", "aa", "界", "表", "界界",
+        ];
+        WORDS[self.below(WORDS.len())]
+    }
+
+    /// 2 to 6 different branch names: one name, and copies of it with one
+    /// or two words repeated, replaced, added, or removed.
+    fn family(&mut self) -> Vec<String> {
+        let base: Vec<&str> = (0..4 + self.below(9)).map(|_| self.word()).collect();
+        let size = 2 + self.below(5);
+        let mut names: Vec<String> = Vec::new();
+        while names.len() < size {
+            let mut words = base.clone();
+            for _ in 0..self.below(3) {
+                let at = self.below(words.len());
+                match self.below(4) {
+                    0 => words.insert(at, words[at]),
+                    1 => words[at] = self.word(),
+                    2 => words.insert(at, self.word()),
+                    _ => {
+                        words.remove(at);
+                    }
+                }
+            }
+            let kind = ["feature/", "bugfix/", ""][self.below(3)];
+            let name = format!("{kind}ABC-123-{}", words.concat());
+            if !names.contains(&name) {
+                names.push(name);
+            }
         }
-        shown.sort();
-        for pair in shown.windows(2) {
-            assert_ne!(pair[0], pair[1], "{width} columns");
-        }
+        names
     }
 }
 
@@ -166,6 +246,19 @@ fn text_beside_a_name_gives_way_first() {
     assert_eq!(view(&flat, 30), "f old-name.rs → name.rs  cr…c");
     assert_eq!(view(&flat, 16), "f old…→ name.rs");
     assert_eq!(view(&flat, 9), "f nam….rs");
+}
+
+#[test]
+fn a_checkout_marks_the_hidden_text_beside_it() {
+    let names = ["bugfix/ABC-123-export-csv", "bugfix/ABC-123-export-pdf"];
+    for (name, whole) in checkout_names(&names).into_iter().zip(names) {
+        let label = [
+            seg(whole, SegPart::Checkout(name)),
+            seg(" · app", SegPart::Detail),
+        ];
+        // The name alone fills these 18 columns.
+        assert!(view(&label, 18).contains('…'), "{}", view(&label, 18));
+    }
 }
 
 #[test]
