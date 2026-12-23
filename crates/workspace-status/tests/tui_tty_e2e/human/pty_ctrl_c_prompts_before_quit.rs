@@ -61,7 +61,8 @@ fn first_ctrl_c_pinned_prompt(screen: &str) -> bool {
 /// breadcrumb and the status pills shows `Press Ctrl-c again to exit`.
 /// Tree and pills stay. Fail if the process exits, if the copy is missing
 /// or only a breadcrumb toast, if the status line is replaced, or if
-/// nothing happens. Teardown sends `q` (second Ctrl+C is not claimed).
+/// nothing happens. Teardown sends `q`, which answers the same prompt at the
+/// root (second Ctrl+C is not claimed).
 #[test]
 fn pty_ctrl_c_prompts_before_quit() {
     let (_root, workspace) = daily_workspace();

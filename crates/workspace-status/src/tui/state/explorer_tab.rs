@@ -421,18 +421,13 @@ impl AppState {
     /// Keys the active Explorer tab handles itself.
     ///
     /// `None` lets [`Self::dispatch`] fall through to the shared router
-    /// (quit, help, theme, mouse toggle, tabs, Quick Open, search in files,
+    /// (`Esc`, `q`, help, theme, mouse toggle, tabs, Quick Open, search in files,
     /// wrap, inline / split, copy reference, the tab row, drag / release,
     /// resize, ticks). Ctrl-w closes the active inner file tab first and
     /// falls through to close the Explorer tab once none is left.
     pub(super) fn dispatch_explorer_tab(&mut self, action: &Action) -> Option<Effect> {
         let preview = self.focus == FocusPane::Right;
         let effect = match *action {
-            // Esc (or a right click) on an armed search clears it first,
-            // through the shared Esc path.
-            Action::NavEsc | Action::BackClick if self.search_active => return None,
-            // A right click in a `V` highlight leaves it, as on the Workspace.
-            Action::BackClick if self.diff_visual_anchor.is_some() => return None,
             Action::Move(delta) if preview => {
                 // Only Ctrl-d / Ctrl-u map to a `Move` of more than one
                 // row (Page keys and the wheel come in other actions).
@@ -484,11 +479,7 @@ impl AppState {
                     Effect::None
                 }
             }
-            Action::NavEsc | Action::FoldClose if preview => {
-                self.focus = FocusPane::Left;
-                Effect::None
-            }
-            Action::BackClick if preview && self.mouse_enabled => {
+            Action::FoldClose if preview => {
                 self.focus = FocusPane::Left;
                 Effect::None
             }
@@ -526,11 +517,7 @@ impl AppState {
             Action::PreviousFileTab => self.explorer_cycle_inner(-1),
             Action::NextFileTab => self.explorer_cycle_inner(1),
             Action::CloseTab => return self.explorer_close_inner(),
-            Action::NavEnter
-            | Action::NavEsc
-            | Action::BackClick
-            | Action::FoldOpen
-            | Action::FoldToggle => Effect::None,
+            Action::NavEnter | Action::FoldOpen | Action::FoldToggle => Effect::None,
             _ => return None,
         };
         Some(effect)

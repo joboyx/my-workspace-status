@@ -69,7 +69,7 @@ const HELP_VIEW_ROWS: &[(&str, &str)] = &[
     ),
     ("?", "help"),
     ("Tab", "other pane"),
-    ("q", "quit"),
+    ("q", "back · twice: quit"),
     ("Ctrl-c Ctrl-c", "quit (press twice)"),
 ];
 

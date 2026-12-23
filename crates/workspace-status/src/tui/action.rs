@@ -11,12 +11,18 @@ use crate::git::StashTarget;
 /// User or system input that changes TUI state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
+    /// Quit at once (the palette Quit row).
     Quit,
+    /// `q`: go one step back as [`Self::NavEsc`] does. With no step left it
+    /// closes a compare, Explorer, or PRs tab; on the Workspace tab the first
+    /// press prompts and a second within
+    /// [`super::ctrl_c_exit::CTRL_C_EXIT_MS`] quits.
+    BackOrQuit,
     /**
      * Double Ctrl-C quit chord.
      *
      * First press prompts; second within [`super::ctrl_c_exit::CTRL_C_EXIT_MS`]
-     * quits. `q` stays [`Self::Quit`].
+     * quits, from anywhere.
      */
     CtrlC,
     ToggleHelp,

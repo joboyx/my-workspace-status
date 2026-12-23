@@ -1403,7 +1403,18 @@ impl PtySession {
         }
     }
 
-    /// Wait until the child process exits with status 0 (`q` / second Ctrl+C).
+    /// Quit with `q` twice and wait for exit status 0. The Workspace tab
+    /// must be at its root (tree focused, no drill, no armed search), where
+    /// the first `q` asks and the second one quits.
+    pub fn quit_from_root(&mut self, timeout: Duration) {
+        self.key('q');
+        self.wait_contains(crate::support::Q_EXIT_PROMPT, timeout);
+        self.key('q');
+        self.wait_exit(timeout);
+    }
+
+    /// Wait until the child process exits with status 0 (second `q` or
+    /// second Ctrl+C).
     pub fn wait_exit(&mut self, timeout: Duration) {
         self.wait_exit_without("", timeout);
     }

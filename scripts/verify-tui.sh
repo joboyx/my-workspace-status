@@ -610,12 +610,14 @@ cmd_calls() {
   run_calls
 }
 
-# Quit a live TUI with q (up to 3 s), then end the run's tmux server.
+# Quit a live TUI with Ctrl-c twice (up to 3 s), then end the run's tmux
+# server. Ctrl-c twice quits from every tab, overlay, and text field; q goes
+# back first.
 quit_session() {
   local i
   if tm has-session -t "$SESSION" 2>/dev/null; then
     if [[ "$(pane_field pane_dead)" == 0 ]]; then
-      tm send-keys -t "$SESSION" q
+      tm send-keys -t "$SESSION" C-c C-c
       for ((i = 0; i < 15; i++)); do
         if [[ "$(pane_field pane_dead)" == 1 ]]; then break; fi
         sleep 0.2

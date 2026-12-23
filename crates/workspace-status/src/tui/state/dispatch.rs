@@ -313,6 +313,7 @@ impl AppState {
             | Action::GraphMerge) => self.dispatch_write(action),
             action @ (Action::FoldToggle
             | Action::Quit
+            | Action::BackOrQuit
             | Action::CtrlC
             | Action::ToggleHelp
             | Action::HelpScroll(_)

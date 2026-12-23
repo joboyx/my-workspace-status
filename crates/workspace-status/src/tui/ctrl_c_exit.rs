@@ -1,7 +1,8 @@
-//! Double Ctrl-C quit chord.
+//! Double Ctrl-C quit chord, and the double `q` that shares its window.
 //!
 //! First press arms a short window and prompts. Second press within the window
-//! quits. An expired arm is treated as a fresh first press.
+//! quits. An expired arm is treated as a fresh first press. `q` at the root of
+//! the Workspace tab uses the same window, so `q` then Ctrl-C also quits.
 
 use std::time::{Duration, Instant};
 
@@ -10,6 +11,10 @@ pub const CTRL_C_EXIT_MS: u64 = 2000;
 
 /// Status / overlay copy shown after the first Ctrl-C.
 pub const CTRL_C_EXIT_PROMPT: &str = "Press Ctrl-c again to exit";
+
+/// Copy shown after the first `q` at the root of the Workspace tab. Same
+/// window as Ctrl-C.
+pub const Q_EXIT_PROMPT: &str = "press q again to quit";
 
 /// Copy shown after `q` while a git write runs. Same window as Ctrl-C.
 pub const QUIT_WHILE_BUSY_PROMPT: &str = "git write running · press q again to exit";
@@ -43,7 +48,7 @@ pub fn handle_ctrl_c(armed_until: Option<Instant>, now: Instant) -> CtrlCExitRes
 
 /// True when `status` is an ephemeral quit prompt (never a breadcrumb toast).
 pub fn is_ctrl_c_exit_prompt(status: &str) -> bool {
-    status == CTRL_C_EXIT_PROMPT || status == QUIT_WHILE_BUSY_PROMPT
+    [CTRL_C_EXIT_PROMPT, Q_EXIT_PROMPT, QUIT_WHILE_BUSY_PROMPT].contains(&status)
 }
 
 #[cfg(test)]
@@ -92,6 +97,7 @@ mod tests {
             "{CTRL_C_EXIT_PROMPT}"
         );
         assert!(is_ctrl_c_exit_prompt(CTRL_C_EXIT_PROMPT));
+        assert!(is_ctrl_c_exit_prompt(Q_EXIT_PROMPT));
         assert!(is_ctrl_c_exit_prompt(QUIT_WHILE_BUSY_PROMPT));
         assert!(!is_ctrl_c_exit_prompt("refreshed workspace"));
     }

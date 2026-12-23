@@ -48,8 +48,7 @@ fn pty_dot_hidden_survives_restart() {
         "`.` shows the hidden notes repo",
         WAIT,
     );
-    tui.key('q');
-    tui.wait_exit(WAIT);
+    tui.quit_from_root(WAIT);
     let stored = fs::read_to_string(&ui_store).expect("`.` saves the UI-state store");
     assert!(
         stored.contains("\"showHidden\"") && stored.contains(&saved_on),
@@ -68,8 +67,7 @@ fn pty_dot_hidden_survives_restart() {
         "`.` hides notes again",
         WAIT,
     );
-    tui.key('q');
-    tui.wait_exit(WAIT);
+    tui.quit_from_root(WAIT);
     let stored = fs::read_to_string(&ui_store).unwrap();
     assert!(
         !stored.contains("showHidden"),

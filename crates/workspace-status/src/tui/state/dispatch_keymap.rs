@@ -41,6 +41,7 @@ impl AppState {
                 Effect::None
             }
             Action::Quit => Effect::Quit,
+            Action::BackOrQuit => self.back_or_quit(),
             Action::CtrlC => self.ctrl_c(self.input_clock()),
             Action::ToggleHelp => {
                 self.cancel_mouse_drag();
@@ -143,11 +144,7 @@ impl AppState {
                     return Effect::None;
                 }
                 self.cancel_mouse_drag();
-                if self.diff_visual_anchor.is_some() {
-                    self.dispatch(Action::DiffVisualCancel)
-                } else {
-                    self.dispatch(Action::NavEsc)
-                }
+                self.dispatch(Action::NavEsc)
             }
             Action::ResizeTree(steps) => self.resize_tree_by_steps(steps),
             Action::ToggleFullWidthPane => self.toggle_full_width_pane(),

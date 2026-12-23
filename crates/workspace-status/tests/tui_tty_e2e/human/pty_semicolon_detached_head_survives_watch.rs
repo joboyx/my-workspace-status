@@ -92,8 +92,7 @@ fn pty_semicolon_detached_head_survives_watch() {
     );
     // A GC on that apply changes memory first and saves later. Quit flushes
     // that save, so the read after exit sees a wrong drop.
-    tui.key('q');
-    tui.wait_exit(WAIT);
+    tui.quit_from_root(WAIT);
     let stored = comment_store_text(&workspace);
     assert!(
         stored.contains(BODY) && stored.contains("\"kind\": \"worktree\""),

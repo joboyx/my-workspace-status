@@ -63,8 +63,8 @@ fn on_app_expanded(screen: &str) -> bool {
 /// README still visible. Repeat `q` must not quit. Repeat `z` must not fold
 /// or paint `z…`. Repeat `g` must not arm the `g` chord; a following CSI-u
 /// `g` press stays on `app` (it would complete `gg` if Repeat had armed).
-/// Then a real `q` byte still quits immediately. A no-op first move, a
-/// G/End jump, a fold, a chord arm, or a broken quit cannot pass.
+/// Then two real `q` bytes quit. A no-op first move, a G/End jump, a fold, a
+/// chord arm, or a broken quit cannot pass.
 #[test]
 fn pty_key_repeat_q_z_g_ignored() {
     let (_root, workspace) = daily_workspace();
@@ -101,7 +101,7 @@ fn pty_key_repeat_q_z_g_ignored() {
     tui.assert_running("CSI-u Repeat q must not quit");
     tui.wait_pred(
         on_app_expanded,
-        "CSI-u Repeat q stays on expanded app (no Ctrl+C prompt; a press q would quit)",
+        "CSI-u Repeat q stays on expanded app (no quit prompt; a press q would ask)",
         WAIT,
     );
     prove_keys_handled(&mut tui);
@@ -147,6 +147,5 @@ fn pty_key_repeat_q_z_g_ignored() {
         WAIT,
     );
 
-    tui.key('q');
-    tui.wait_exit_without("Press Ctrl-c again to exit", WAIT);
+    tui.quit_from_root(WAIT);
 }

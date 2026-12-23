@@ -76,7 +76,7 @@ fn settle_raw(tui: &PtySession) -> Vec<u8> {
 }
 
 /// Workspace `f` over two repos writes a normal OSC 9;4 progress bar while
-/// the slow fetches run; `q` before they finish ends with the clear state.
+/// the slow fetches run; `q` twice before they finish ends with the clear state.
 /// Fail if no progress is written, or the last OSC 9;4 sequence before exit
 /// is not `0;0` (the terminal keeps a stale bar).
 #[test]
@@ -102,8 +102,7 @@ fn pty_fetch_all_emits_progress_and_quit_clears_it() {
         tui.screen()
     );
 
-    tui.key('q');
-    tui.wait_exit(GIT_WAIT);
+    tui.quit_from_root(GIT_WAIT);
     let states = progress_states(&settle_raw(&tui));
     assert_eq!(
         states.last().map(String::as_str),
@@ -112,15 +111,14 @@ fn pty_fetch_all_emits_progress_and_quit_clears_it() {
     );
 }
 
-/// Progress on (the default), no batch: launch and `q` write no OSC 9;4 at
+/// Progress on (the default), no batch: launch and `q` twice write no OSC 9;4 at
 /// all. Fail if the exit writes a clear for a bar that never showed (a
 /// terminal that shows OSC 9 as a notification would pop one per quit).
 #[test]
 fn pty_quit_without_batch_writes_no_osc_9_4() {
     let (_root, _slow, mut tui) = open_two_repos(&[]);
     tui.wait_contains("No updates", WAIT);
-    tui.key('q');
-    tui.wait_exit(WAIT);
+    tui.quit_from_root(WAIT);
     let raw = settle_raw(&tui);
     assert!(
         find_bytes(&raw, OSC_9_4, 0).is_none(),
@@ -139,8 +137,7 @@ fn pty_term_progress_off_writes_no_osc_9_4() {
         "the fetch-all lands",
         GIT_WAIT,
     );
-    tui.key('q');
-    tui.wait_exit(GIT_WAIT);
+    tui.quit_from_root(GIT_WAIT);
     let states = progress_states(&settle_raw(&tui));
     assert!(
         states.is_empty(),

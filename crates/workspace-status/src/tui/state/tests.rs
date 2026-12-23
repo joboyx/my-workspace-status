@@ -1371,12 +1371,6 @@ fn other_keys_do_not_disarm_ctrl_c() {
 }
 
 #[test]
-fn q_still_quits_immediately() {
-    let mut app = state();
-    assert_eq!(app.dispatch(Action::Quit), Effect::Quit);
-}
-
-#[test]
 fn q_while_busy_arms_the_press_again_prompt() {
     let mut app = state();
     let t0 = Instant::now();
@@ -12064,7 +12058,9 @@ fn highlight_unmapped_key_says_esc_exits() {
         app.diff_visual_anchor.is_some(),
         "a theme row keeps the highlight"
     );
-    assert_eq!(app.dispatch(Action::Quit), Effect::Quit);
+    assert_eq!(app.dispatch(Action::BackOrQuit), Effect::None);
+    assert!(app.diff_visual_anchor.is_none(), "`q` ends the highlight");
+    assert_eq!(app.focus, FocusPane::Right, "and stays on the diff");
 }
 
 #[test]

@@ -147,7 +147,7 @@ fn right_click_is_back_outside_overlays() {
 fn daily_keys() {
     assert_eq!(
         event_to_action(&key(KeyCode::Char('q')), normal(), false, false),
-        Action::Quit
+        Action::BackOrQuit
     );
     assert_eq!(
         event_to_action(&ctrl(KeyCode::Char('c')), normal(), false, false),
@@ -1106,7 +1106,7 @@ fn highlight_keeps_global_keys_and_moves_the_head() {
     let visual = InputMode::DiffVisual;
     for (event, want) in [
         (key(KeyCode::Char('?')), Action::ToggleHelp),
-        (key(KeyCode::Char('q')), Action::Quit),
+        (key(KeyCode::Char('q')), Action::BackOrQuit),
         (key(KeyCode::Char('m')), Action::ToggleMouse),
         (key(KeyCode::Char('T')), Action::DiffVisualUnmapped),
         (key(KeyCode::Char('g')), Action::ArmGChord),
@@ -3024,7 +3024,7 @@ fn unbound_modifier_chords_do_not_run_plain_bindings() {
     let rows: Vec<(InputMode, u8, KeyCode, Action)> = vec![
         (n, 0, Char('T'), Action::None),
         (n, 0, Char('t'), Action::ToggleTreeMode),
-        (n, 0, Char('q'), Action::Quit),
+        (n, 0, Char('q'), Action::BackOrQuit),
         (n, 0, Char('?'), Action::ToggleHelp),
         (n, 0, Char('.'), Action::ToggleShowHidden),
         (
@@ -3202,7 +3202,7 @@ fn unbound_modifier_chords_do_not_run_plain_bindings() {
         ),
         (InputMode::DiffVisual, 0, Char('s'), Action::Stage),
         (InputMode::DiffVisual, 0, Char('x'), Action::Revert),
-        (InputMode::DiffVisual, 0, Char('q'), Action::Quit),
+        (InputMode::DiffVisual, 0, Char('q'), Action::BackOrQuit),
         (
             InputMode::DiffVisual,
             0,

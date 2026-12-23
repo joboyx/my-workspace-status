@@ -69,8 +69,8 @@ fn first_ctrl_c_pinned_prompt(screen: &str) -> bool {
 /// pins the prompt again and keeps the process. Fail if the first press
 /// already quits, if the prompt never clears, if expiry quits, if the
 /// late press quits, if re-arm is a no-op, or if a help overlay (`MOVE`)
-/// passes as idle. Teardown sends `q` (second-within-window Ctrl+C is
-/// not claimed).
+/// passes as idle. Teardown sends `q`, which answers the late press
+/// at the root (second-within-window Ctrl+C is not claimed).
 #[test]
 fn pty_expired_ctrl_c_arm_does_not_quit() {
     let (_root, workspace) = daily_workspace();

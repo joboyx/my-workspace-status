@@ -38,6 +38,7 @@ use super::comments::{
     COMMENT_OVERLAY_FOOTER_EDIT,
 };
 use super::commit_files::FolderSummary;
+use super::ctrl_c_exit::is_ctrl_c_exit_prompt;
 use super::diff::{
     cell_code_width, cell_sign, diff_failed_text, diff_pane_header, diff_pane_header_rows,
     diff_pane_mode_label, diff_row_content_width, diff_row_gutter_cells, diff_wrap_row_heights,
@@ -1901,14 +1902,18 @@ fn pane_border(focused: bool, palette: Palette) -> Style {
 }
 
 /// Resize notice in place of the panes when the terminal is below
-/// [`MIN_TERM_COLS`] × [`MIN_TERM_ROWS`]. Keys still dispatch (`q` quits).
+/// [`MIN_TERM_COLS`] × [`MIN_TERM_ROWS`]. `q`, `Esc`, and Ctrl-c still
+/// dispatch, so a quit prompt paints under the notice.
 fn draw_too_small(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let palette = state.theme.palette();
     if state.background == BackgroundMode::Paint {
         fill_bg(frame, area, palette.surface);
     }
-    let text = too_small_notice(area.width, area.height);
-    let lines = wrap_cols(&text, area.width.max(1) as usize);
+    let cols = area.width.max(1) as usize;
+    let mut lines = wrap_cols(&too_small_notice(area.width, area.height), cols);
+    if is_ctrl_c_exit_prompt(&state.status) {
+        lines.extend(wrap_cols(&state.status, cols));
+    }
     let top = area.height.saturating_sub(lines.len() as u16) / 2;
     let body = Rect {
         x: area.x,

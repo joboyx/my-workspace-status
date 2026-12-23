@@ -44,7 +44,8 @@ pub enum BusyAction {
     Handle,
     /// Relayout while the worker continues.
     Resize { cols: u16, rows: u16 },
-    /// `q`: arm the press-again prompt; a second `q` or Ctrl-C leaves.
+    /// A request to quit: arm the press-again prompt; a second `q` or
+    /// Ctrl-C leaves.
     Quit,
 }
 
@@ -93,7 +94,8 @@ pub fn classify_busy_action(action: &Action) -> BusyAction {
 /// highlighted catalog action, [`Action::PopoverRun`] the focused popover
 /// action, and an [`Action::Release`] on a pinned popover action line runs
 /// that line, so busy classification uses that inner action when
-/// provided. `y` / `Y` on the push confirm pass [`Action::Push`] as the
+/// provided. `q` ([`Action::BackOrQuit`]) passes [`Action::Quit`] where it
+/// asks to quit, and nothing where it goes back or closes a tab. `y` / `Y` on the push confirm pass [`Action::Push`] as the
 /// inner action: a push is a remote op, not an exclusive write. Quick Open
 /// nav / typing stay [`BusyAction::Handle`]. Submit with no inner action
 /// (files mode, empty list, a field line) stays Handle (same as
@@ -103,6 +105,7 @@ pub fn classify_busy_dispatch(action: &Action, inner_action: Option<&Action>) ->
         (
             Action::QuickOpenSubmit
             | Action::PopoverRun
+            | Action::BackOrQuit
             | Action::Release
             | Action::ConfirmYes
             | Action::ConfirmYesClean,
@@ -468,6 +471,15 @@ mod tests {
     #[test]
     fn busy_loop_keeps_nav_live_and_drops_nested_writes() {
         assert_eq!(classify_busy_action(&Action::Quit), BusyAction::Quit);
+        // `q` asks to quit only at the root; elsewhere it goes back.
+        assert_eq!(
+            classify_busy_dispatch(&Action::BackOrQuit, Some(&Action::Quit)),
+            BusyAction::Quit
+        );
+        assert_eq!(
+            classify_busy_dispatch(&Action::BackOrQuit, None),
+            BusyAction::Handle
+        );
         assert_eq!(
             classify_busy_action(&Action::Resize {
                 cols: 100,

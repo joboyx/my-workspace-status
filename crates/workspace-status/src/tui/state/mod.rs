@@ -1,5 +1,6 @@
 //! TUI state and Action dispatch.
 
+mod back;
 mod diff_reload;
 mod dispatch;
 mod dispatch_drill;
@@ -1310,6 +1311,9 @@ pub struct AppState {
     /// Ctrl-C arm whose prompt the loop timer cleared. Kept so a press that
     /// arrived before it ended, but was handled after, still quits.
     ctrl_c_closed_until: Option<Instant>,
+    /// True while the arm came from `q`: any other key then ends it
+    /// ([`Self::end_q_quit_arm`]). An arm from Ctrl-C stays.
+    quit_armed_by_q: bool,
     last_click: Option<(u16, u16, Instant)>,
     /// When the input event being handled arrived (its stdin read). Chord
     /// and double-click windows measure from it. `None` outside input
@@ -1594,6 +1598,7 @@ impl AppState {
             g_chord_echo: GChordEchoState::default(),
             ctrl_c_armed_until: None,
             ctrl_c_closed_until: None,
+            quit_armed_by_q: false,
             last_click: None,
             input_at: None,
             pr_cache: pull_request::PrCache::default(),
@@ -2885,6 +2890,20 @@ impl AppState {
     }
 
     fn ctrl_c(&mut self, now: Instant) -> Effect {
+        self.quit_armed_by_q = false;
+        self.press_quit_key(CTRL_C_EXIT_PROMPT, now)
+    }
+
+    /// A `q` that asks to quit: the first press shows `prompt`.
+    pub(super) fn press_q_to_quit(&mut self, prompt: &'static str, now: Instant) -> Effect {
+        self.quit_armed_by_q = true;
+        self.press_quit_key(prompt, now)
+    }
+
+    /// One press of Ctrl-C or `q` at `now` (its arrival): inside an armed
+    /// window it quits, whichever of the two keys armed it. Else it arms the
+    /// window and shows `prompt`.
+    fn press_quit_key(&mut self, prompt: &'static str, now: Instant) -> Effect {
         let armed = self.take_ctrl_c_arm();
         let result = handle_ctrl_c(armed, now);
         self.ctrl_c_armed_until = result.armed_until;
@@ -2892,9 +2911,22 @@ impl AppState {
             return Effect::Quit;
         }
         if result.prompt {
-            self.status = StatusMessage::warn(CTRL_C_EXIT_PROMPT);
+            self.status = StatusMessage::warn(prompt);
         }
         Effect::None
+    }
+
+    /// Any other key after a `q` that asked to quit ends that request and
+    /// clears its prompt. An arm from Ctrl-C stays.
+    pub(crate) fn end_q_quit_arm(&mut self) {
+        if !std::mem::take(&mut self.quit_armed_by_q) {
+            return;
+        }
+        self.ctrl_c_armed_until = None;
+        self.ctrl_c_closed_until = None;
+        if is_ctrl_c_exit_prompt(&self.status) {
+            self.status.clear();
+        }
     }
 
     /// Disarm an expired Ctrl-C window. Clears the prompt only when it is still showing.
@@ -2920,19 +2952,13 @@ impl AppState {
         Some(until.saturating_duration_since(now).as_millis() as u64)
     }
 
-    /// `q` while an exclusive write or default-branch switch runs.
+    /// `q` at the root, or the palette Quit row, while an exclusive write or
+    /// default-branch switch runs.
     ///
     /// Same chord as Ctrl-C: the first press arms the window and shows
     /// [`QUIT_WHILE_BUSY_PROMPT`]; a second `q` or Ctrl-C inside it quits.
     pub fn quit_while_busy(&mut self, now: Instant) -> Effect {
-        let armed = self.take_ctrl_c_arm();
-        let result = handle_ctrl_c(armed, now);
-        self.ctrl_c_armed_until = result.armed_until;
-        if result.quit {
-            return Effect::Quit;
-        }
-        self.status = StatusMessage::warn(QUIT_WHILE_BUSY_PROMPT);
-        Effect::None
+        self.press_q_to_quit(QUIT_WHILE_BUSY_PROMPT, now)
     }
 
     /// Put `busy: <op> running` on the status slot for a key that a running
@@ -7489,46 +7515,6 @@ impl AppState {
                 }
             }
             DrillView::Diff { .. } => Effect::None,
-        }
-    }
-
-    fn nav_esc(&mut self) -> Effect {
-        if self.is_compare_tab() {
-            self.focus = FocusPane::Left;
-            return Effect::None;
-        }
-        if self.compare_picker_pending.take().is_some() {
-            return Effect::None;
-        }
-        if self.focus == FocusPane::Right {
-            self.focus = FocusPane::Left;
-            return Effect::None;
-        }
-        match &self.drill {
-            DrillView::Diff {
-                repo,
-                source,
-                files,
-                file_cursor,
-                ..
-            } => {
-                let repo = repo.clone();
-                let source = source.clone();
-                let files = files.clone();
-                let cursor = *file_cursor;
-                self.drill = DrillView::Files {
-                    repo,
-                    source,
-                    files,
-                    cursor,
-                };
-                Effect::DropCommitDiff
-            }
-            DrillView::Files { .. } => {
-                self.drill = DrillView::Graph;
-                Effect::LoadRightPane
-            }
-            DrillView::Graph => Effect::None,
         }
     }
 

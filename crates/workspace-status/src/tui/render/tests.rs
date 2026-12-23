@@ -8207,7 +8207,7 @@ fn terminal_below_minimum_drops_keys_for_a_hidden_overlay() {
     }
     assert_eq!(
         super::super::app::map_event(&state, &key(KeyCode::Char('q'), KeyModifiers::NONE)),
-        Action::Quit
+        Action::BackOrQuit
     );
     for allowed in [
         key(KeyCode::Esc, KeyModifiers::NONE),
@@ -8294,7 +8294,15 @@ fn terminal_below_minimum_paints_only_the_resize_notice() {
         });
         assert_eq!(super::super::app::map_event(&state, &click), Action::None);
         let q = Event::Key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE));
-        assert_eq!(super::super::app::map_event(&state, &q), Action::Quit);
+        let action = super::super::app::map_event(&state, &q);
+        assert_eq!(action, Action::BackOrQuit);
+        state.dispatch(action);
+        draw_state(&mut terminal, &mut state);
+        // A narrow frame wraps the prompt, so compare without spaces.
+        let text = buffer_text(&terminal);
+        let flat: String = text.split_whitespace().collect();
+        assert!(flat.contains("pressqagaintoquit"), "{text}");
+        state.end_q_quit_arm();
     }
     let mut terminal = Terminal::new(TestBackend::new(MIN_TERM_COLS, MIN_TERM_ROWS)).unwrap();
     draw_state(&mut terminal, &mut state);
