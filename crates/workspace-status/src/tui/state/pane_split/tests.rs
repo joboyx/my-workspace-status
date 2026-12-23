@@ -242,6 +242,22 @@ fn a_diff_search_step_from_a_full_width_tree_shows_the_diff() {
     }
 }
 
+/// A step with nothing to step to keeps the pane on screen.
+#[test]
+fn a_search_step_without_a_match_keeps_the_full_width_pane() {
+    let (mut app, dir) = readme_diff_state();
+    arm_search(&mut app, "no such row");
+    app.dispatch(Action::FocusRight);
+    app.dispatch(Action::ToggleFullWidthPane);
+    for step in [Action::SearchNext, Action::SearchPrev] {
+        app.status.clear();
+        app.dispatch(step.clone());
+        assert_eq!(app.status, "no match", "{step:?}");
+        assert_eq!(app.full_width_pane(), Some(FocusPane::Right), "{step:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Keys that rebuild the hidden tree show it, and a refused one stays.
 #[test]
 fn tree_view_keys_from_a_full_width_diff_show_the_tree() {

@@ -1576,7 +1576,10 @@ impl AppState {
         let len = tab.files.len() as isize;
         let current = tab.active_file.unwrap_or(0) as isize;
         let next = (current + delta).rem_euclid(len) as usize;
-        self.show_at_full_width(SearchPane::File);
+        // With one open file nothing changes, so the shown pane stays.
+        if tab.active_file != Some(next) {
+            self.show_at_full_width(SearchPane::File);
+        }
         let before = self.explorer_park_inner(tab_id);
         if let Some(tab) = self.tabs.get_explorer_id_mut(tab_id) {
             tab.active_file = Some(next);

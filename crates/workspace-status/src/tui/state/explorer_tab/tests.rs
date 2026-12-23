@@ -450,6 +450,24 @@ fn closing_the_last_inner_file_keeps_the_full_width_tree() {
     assert!(!app.is_explorer_tab());
 }
 
+/// `[` / `]` with one open file has no other file to show, so a full-width
+/// tree stays.
+#[test]
+fn a_file_tab_step_with_one_file_keeps_the_full_width_tree() {
+    let mut app = state();
+    open_root(&mut app);
+    app.open_loaded_inner_file("app", "notes.txt", &["alpha"]);
+    while tab(&app).files.len() > 1 {
+        app.dispatch(Action::CloseTab);
+    }
+    app.dispatch(Action::FocusLeft);
+    app.dispatch(Action::ToggleFullWidthPane);
+    for step in [Action::NextFileTab, Action::PreviousFileTab] {
+        app.dispatch(step.clone());
+        assert_eq!(app.full_width_pane(), Some(FocusPane::Left), "{step:?}");
+    }
+}
+
 /// Palette reason of the first row that runs `action`.
 fn palette_reason(app: &AppState, action: Action) -> Option<String> {
     let command = PALETTE_COMMANDS
