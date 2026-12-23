@@ -1419,9 +1419,13 @@ pub fn explorer_tab_hint_segments() -> Vec<HintSegment> {
     ]
 }
 
-/// Idle row on an Explorer tab: `wrap`, `-w` (the shown diff was loaded
-/// with whitespace ignored), and armed-search pills, `? help` (`z…` while
-/// a `zz` is pending), `hints`, then the pinned `q quit`.
+/// Pill of the status row while one pane has the full width (`|`).
+const FULL_WIDTH_PILL: &str = "full width";
+
+/// Idle row on an Explorer tab: `full width` (one pane shown), `wrap`, `-w`
+/// (the shown diff was loaded with whitespace ignored), and armed-search
+/// pills, `? help` (`z…` while a `zz` is pending), `hints`, then the pinned
+/// `q quit`.
 fn viewer_status_line(
     state: &AppState,
     palette: Palette,
@@ -1431,6 +1435,9 @@ fn viewer_status_line(
     hints: &[HintSegment],
 ) -> Line<'static> {
     let mut spans = Vec::new();
+    if state.full_width_pane().is_some() {
+        spans.push(pill_span(FULL_WIDTH_PILL, pills.mode));
+    }
     if state.diff_wrap {
         spans.push(pill_span("wrap", pills.diff));
     }
@@ -1525,6 +1532,9 @@ fn idle_status_line(
     let visual = state.diff_visual_anchor.is_some();
 
     let mut spans = vec![pill_span(mode_label, pills.mode)];
+    if state.full_width_pane().is_some() {
+        spans.push(pill_span(FULL_WIDTH_PILL, pills.mode));
+    }
     // The diff pill is the layout the open diff paints in; no diff, no pill.
     // A folder summary is not a diff.
     if state.right_is_diff() && state.folder_summary().is_none() {

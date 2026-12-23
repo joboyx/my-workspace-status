@@ -150,6 +150,7 @@ impl AppState {
                 }
             }
             Action::ResizeTree(steps) => self.resize_tree_by_steps(steps),
+            Action::ToggleFullWidthPane => self.toggle_full_width_pane(),
             Action::ToggleDiffMode => self.toggle_diff_mode(),
             Action::ToggleDiffWrap => self.toggle_diff_wrap(),
             Action::ToggleIgnoreWhitespace => self.toggle_ignore_whitespace(),

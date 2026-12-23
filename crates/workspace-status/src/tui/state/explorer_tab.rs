@@ -903,8 +903,9 @@ impl AppState {
 
     /// Wheel over the tree moves the tree cursor; horizontally it pans the
     /// shown file view when that view can pan, else the tree (the
-    /// Workspace tree's rule). Over the preview it moves the preview
-    /// cursor (or pans, horizontally). Never the hidden Workspace tree.
+    /// Workspace tree's rule, a tree at full width included). Over the
+    /// preview it moves the preview cursor (or pans, horizontally). Never
+    /// the hidden Workspace tree.
     fn explorer_wheel(&mut self, col: u16, row: u16, delta: i32, horizontal: bool) -> Effect {
         if !self.mouse_enabled {
             return Effect::None;
@@ -923,7 +924,7 @@ impl AppState {
         if horizontal {
             // As over the Workspace tree (`mouse_pan`): a shown file view
             // that can pan takes the pan, else the tree pans.
-            if self.explorer_preview_pan_max() > 0 {
+            if self.full_width_pane().is_none() && self.explorer_preview_pan_max() > 0 {
                 self.explorer_preview_pan(delta);
             } else {
                 self.pan_explorer_tree(delta);

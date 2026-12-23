@@ -99,7 +99,7 @@ This is the glance I wanted instead. Left pane is the workspace tree (repos, wor
 
 ![Blocked key](docs/images/12-blocked-key.gif)
 
-**Resize** — `<` / `>` move the tree / diff split. At 100 diff columns the diff turns side-by-side.
+**Resize** — `<` / `>` move the tree / diff split; `|` gives the focused pane the full width. At 100 diff columns the diff turns side-by-side.
 
 ![Pane resize and split diff](docs/images/13-split-resize.gif)
 

@@ -1,18 +1,21 @@
-//! Session-only pane and in-diff split math.
+//! Pane and in-diff split math.
 //!
 //! Pane split, hit-testing, and side-by-side column math.
-//! The tree width and the in-diff fraction are not written to disk; the
-//! next launch resets to the defaults.
+//! The tree pane has a share of the terminal width. The share that `<`,
+//! `>`, or a divider drag sets is saved per workspace in the UI-state store
+//! ([`super::ui_state_store::save_tree_share`]) and the next launch starts
+//! with it. The in-diff fraction is not written to disk; the next launch
+//! resets it to [`DIFF_SPLIT_FRACTION`].
 
-/// Share of the terminal width the tree pane takes at launch
-/// ([`launch_tree_width`]). After the first pane paint the tree keeps a
-/// width in columns, not this share.
+/// Default share of the terminal width the tree pane takes
+/// ([`default_tree_width`]), until `<`, `>`, or a divider drag sets one.
 pub const TREE_WIDTH_FRACTION: f64 = 0.4;
 
-/// Widest launch tree pane, in columns ([`launch_tree_width`]). 80 is 40%
-/// of a 200-column terminal, so every launch up to 200 columns keeps the
-/// [`TREE_WIDTH_FRACTION`] width, and a wider launch (a zoomed or very
-/// wide pane) stops at 80 columns.
+/// Widest tree pane of the default share, in columns
+/// ([`default_tree_width`]). 80 is 40% of a 200-column terminal, so every
+/// terminal up to 200 columns keeps the [`TREE_WIDTH_FRACTION`] width, and a
+/// wider one (a zoomed or very wide pane) stops at 80 columns. A share the
+/// operator set has no such cap.
 pub const TREE_LAUNCH_MAX_COLS: u16 = 80;
 
 /// Default in-diff split.
@@ -261,7 +264,7 @@ impl SplitDrag {
     }
 }
 
-/// Painted pane widths from terminal columns + the session tree width.
+/// Painted pane widths from terminal columns + the tree width.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaneWidths {
     pub tree_width: u16,
@@ -282,7 +285,9 @@ pub struct SplitLayout {
     pub term_cols: u16,
     pub term_rows: u16,
     pub pane_height: u16,
-    /// Outer left-pane width (its border columns included when boxed).
+    /// Outer left-pane width (its border columns included when boxed). `0`
+    /// while one pane has the full width: no divider is drawn, so none is
+    /// hit.
     pub tree_width: u16,
     /// Right-pane content width (inner).
     pub diff_pane_width: u16,
@@ -365,8 +370,8 @@ fn finite_or(value: f64, fallback: f64) -> f64 {
 /// pane never gets narrower than its minimum.
 ///
 /// The one bound for a divider drag, `<` / `>`, and a terminal shrink.
-/// A shrink clamps only the painted width ([`pane_widths`]); the session
-/// tree width stays, so the tree gets it back when the terminal grows.
+/// A shrink clamps only the painted width ([`pane_widths`]); the tree's
+/// share stays, so the tree gets its width back when the terminal grows.
 pub fn clamp_tree_width(term_cols: u16, tree_width: u16) -> u16 {
     let cols = term_cols.max(1);
     let min_tree = MIN_PANE_COLS;
@@ -374,12 +379,24 @@ pub fn clamp_tree_width(term_cols: u16, tree_width: u16) -> u16 {
     tree_width.clamp(min_tree, max_tree)
 }
 
-/// Outer tree width a launch in a `term_cols`-wide terminal starts with:
+/// Outer tree width in a `term_cols`-wide terminal while no share is set:
 /// [`TREE_WIDTH_FRACTION`] of the terminal, rounded down, at most
 /// [`TREE_LAUNCH_MAX_COLS`]. Not clamped: [`pane_widths`] clamps at paint.
-pub fn launch_tree_width(term_cols: u16) -> u16 {
+pub fn default_tree_width(term_cols: u16) -> u16 {
     let share = (f64::from(term_cols) * TREE_WIDTH_FRACTION).floor() as u16;
     share.min(TREE_LAUNCH_MAX_COLS)
+}
+
+/// Outer tree width of `share` of a `term_cols`-wide terminal, rounded to
+/// whole columns. Not clamped: [`pane_widths`] clamps at paint.
+pub fn tree_width_of_share(term_cols: u16, share: f64) -> u16 {
+    (f64::from(term_cols) * share).round() as u16
+}
+
+/// Share of a `term_cols`-wide terminal that `tree_width` columns take.
+/// [`tree_width_of_share`] gives the same columns back at that width.
+pub fn tree_share_of_width(term_cols: u16, tree_width: u16) -> f64 {
+    f64::from(tree_width) / f64::from(term_cols.max(1))
 }
 
 /// Outer tree width of a divider press or drag at 0-based mouse column
@@ -389,7 +406,7 @@ pub fn tree_width_from_col(term_cols: u16, col: u16) -> u16 {
 }
 
 /// Outer tree width, inner content width, and right-pane content width
-/// for a session tree width of `tree_cols` columns, clamped to
+/// for a tree width of `tree_cols` columns, clamped to
 /// `term_cols` ([`clamp_tree_width`]).
 pub fn pane_widths(term_cols: u16, tree_cols: u16) -> PaneWidths {
     let cols = term_cols.max(1);
@@ -435,7 +452,7 @@ pub fn diff_pane_mode(mode: DiffMode, pane_width: u16) -> DiffMode {
 }
 
 /// Outer tree width after `steps` keyboard steps (`<` / `>`) from a
-/// session tree width of `tree_cols`.
+/// tree width of `tree_cols`.
 ///
 /// Each step is [`TREE_FRACTION_STEP`] of `term_cols`, rounded to whole
 /// columns (at least 1). The step starts from the painted (clamped) width,
@@ -544,8 +561,11 @@ pub fn is_divider_column(x: u16, center: u16, term_cols: u16) -> bool {
 /// ([`is_divider_column`] on `tree_width`). Flat panes: the two columns at
 /// the pane boundary, the left pane's last column and the right pane's
 /// first (the pad cells beside the boundary, so the band covers no row
-/// text).
+/// text). A pane at full width (`tree_width` 0) has no divider.
 fn is_pane_divider(layout: SplitLayout, x: u16) -> bool {
+    if layout.tree_width == 0 {
+        return false;
+    }
     if !layout.flat_panes {
         return is_divider_column(x, layout.tree_width, layout.term_cols);
     }
@@ -779,31 +799,55 @@ mod tests {
 
     #[test]
     fn pane_widths_at_the_launch_width_depend_only_on_cols() {
-        let a = pane_widths(120, launch_tree_width(120));
-        let b = pane_widths(120, launch_tree_width(120));
+        let a = pane_widths(120, default_tree_width(120));
+        let b = pane_widths(120, default_tree_width(120));
         assert_eq!(a, b);
         assert_eq!(a.tree_width, 48);
         assert_eq!(a.tree_inner_width, 45);
         assert_eq!(a.diff_width, 70);
     }
 
-    /// A launch takes 40% of the terminal up to 200 columns, then stops
+    /// The default share takes 40% of the terminal up to 200 columns, then stops
     /// at [`TREE_LAUNCH_MAX_COLS`].
     #[test]
-    fn launch_tree_width_is_forty_percent_capped_at_eighty_columns() {
+    fn default_tree_width_is_forty_percent_capped_at_eighty_columns() {
         for (cols, want) in [(100, 40), (160, 64), (200, 80), (300, 80), (400, 80)] {
-            assert_eq!(launch_tree_width(cols), want, "{cols} cols");
+            assert_eq!(default_tree_width(cols), want, "{cols} cols");
         }
     }
 
-    /// A wider terminal gives its extra columns to the right pane; the
-    /// tree keeps its columns.
+    /// The columns a share was set at come back at that width, for every
+    /// terminal and tree width, and other widths get the same share.
     #[test]
-    fn pane_widths_keep_the_tree_columns_when_the_terminal_grows() {
-        let at_160 = pane_widths(160, 64);
-        assert_eq!((at_160.tree_width, at_160.diff_width), (64, 94));
-        let at_220 = pane_widths(220, 64);
-        assert_eq!((at_220.tree_width, at_220.diff_width), (64, 154));
+    fn a_tree_share_gives_its_columns_back() {
+        for cols in MIN_TERM_COLS..=400 {
+            for width in MIN_PANE_COLS..cols {
+                let share = tree_share_of_width(cols, width);
+                assert_eq!(tree_width_of_share(cols, share), width, "{width}/{cols}");
+            }
+        }
+        let share = tree_share_of_width(180, 81);
+        assert_eq!(tree_width_of_share(91, share), 41);
+        assert_eq!(tree_width_of_share(360, share), 162, "no cap");
+    }
+
+    /// With one pane at full width no column is the divider, boxed or flat.
+    #[test]
+    fn a_full_width_pane_has_no_divider_band() {
+        for flat_panes in [false, true] {
+            let layout = SplitLayout {
+                tree_width: 0,
+                flat_panes,
+                ..wide_layout(None)
+            };
+            for col in 0..layout.term_cols {
+                assert_eq!(
+                    hit_split(layout, col, 5),
+                    SplitHit::Other,
+                    "{flat_panes} {col}"
+                );
+            }
+        }
     }
 
     /// A shrink clamps only the painted tree so the right pane keeps its
@@ -902,7 +946,7 @@ mod tests {
     #[test]
     fn step_tree_width_moves_five_percent_of_cols_and_clamps() {
         let cols = 140;
-        let start = launch_tree_width(cols);
+        let start = default_tree_width(cols);
         assert_eq!(pane_widths(cols, start).tree_width, 56);
         assert_eq!(step_tree_width(cols, start, 1), 63);
         assert_eq!(step_tree_width(cols, start, -1), 49);
@@ -912,7 +956,7 @@ mod tests {
         // A step never stalls short of either clamp.
         for cols in [80u16, 99, 140, 157, 200] {
             let step = (f64::from(cols) * TREE_FRACTION_STEP).round() as u16;
-            let mut tree = launch_tree_width(cols);
+            let mut tree = default_tree_width(cols);
             let first = step_tree_width(cols, tree, 1);
             assert_eq!(first, tree + step, "{cols} cols: one step");
             for _ in 0..40 {

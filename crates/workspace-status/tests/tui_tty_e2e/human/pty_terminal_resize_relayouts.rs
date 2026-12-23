@@ -187,39 +187,39 @@ fn pty_terminal_resize_relayouts() {
     }
 }
 
-/// A terminal resized one column at a time keeps the tree columns of the
-/// launch, and a tree the narrowest terminal squeezed comes back when the
+/// A terminal resized one column at a time keeps the tree at 40% of the
+/// width, and a tree the narrowest terminal squeezed comes back when the
 /// terminal grows again.
 ///
 /// A drag resize of the terminal sends one resize per column. Fail if a
-/// resize moves the join: from 124 to 134 columns the tree keeps the 49
-/// columns of the 124-column launch (join at column 48), and the extra
-/// columns go to the right pane.
+/// step leaves the join where the size before it had it: from 124 to 134
+/// columns the tree goes from 49 to 53 columns, and the narrow frame does
+/// not change its share.
 #[test]
-fn pty_stepwise_terminal_resize_keeps_the_launch_tree_columns() {
+fn pty_stepwise_terminal_resize_keeps_the_tree_share() {
     let (_root, workspace) = daily_workspace();
     let mut tui = PtySession::open_size(&workspace, 124, 40);
     let launch = wait_join_at_width(&tui, 124, "124-col first paint with a tree/right join");
     assert_eq!(launch, 48, "a 49-col launch tree:\n{}", tui.screen());
-    for cols in 125..=134 {
+    for (cols, want) in (125..=134).zip([49, 49, 49, 50, 50, 51, 51, 51, 52, 52]) {
         tui.resize(cols, 40);
         let join = wait_join_at_width(
             &tui,
             cols,
             &format!("{cols}-col repaint after a one-column resize"),
         );
-        assert_eq!(join, launch, "{cols} cols keep the join:\n{}", tui.screen());
+        assert_eq!(join, want, "{cols} cols keep the share:\n{}", tui.screen());
     }
 
     tui.resize(46, 40);
     let narrow = wait_join_at_width(&tui, 46, "46-col repaint (the narrowest two-pane frame)");
-    assert!(narrow < launch, "the narrowest frame clamps the tree");
+    assert!(narrow < launch, "the narrowest frame has a narrow tree");
     tui.resize(134, 40);
     let restored = wait_join_at_width(&tui, 134, "134-col repaint after the narrow frame");
     assert_eq!(
         restored,
-        launch,
-        "the tree comes back to its launch columns after a narrow frame:\n{}",
+        52,
+        "the tree gets its columns back after a narrow frame:\n{}",
         tui.screen()
     );
 }

@@ -1051,6 +1051,7 @@ fn explorer_palette_enables_search_fold_and_resize_rows() {
         Action::FoldToggleSubtree,
         Action::ResizeTree(-1),
         Action::ResizeTree(1),
+        Action::ToggleFullWidthPane,
     ] {
         assert_eq!(reason(&app, action.clone()), None, "{action:?}");
     }

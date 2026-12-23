@@ -233,14 +233,15 @@ A press on a resize edge drags it: the tree / right pane divider and the in-diff
 | `divider` | A drag on the pane divider resizes the panes. | `flat_divider_pad_press_and_drag_resizes`, `resize_edges_drag_and_hover_on_every_registry_surface`, `explorer_flat_divider_pad_press_released_in_place_clicks_the_tree_row` |
 | `diff-rule` | A drag on the split-mode diff rule moves it. | `diff_split_rule_round_trips_through_the_fraction_boxed_and_flat`, `resize_edges_drag_and_hover_on_every_registry_surface` |
 | `hover` | The edge under the pointer lights. | `hovered_pane_divider_lights_the_left_pane_edge_boxed_and_flat`, `resize_edges_drag_and_hover_on_every_registry_surface` |
-| `keeps-cols` | The tree keeps its remembered column width when the terminal resizes; the shrink clamp does not overwrite it. | `pane_widths_keep_the_tree_columns_when_the_terminal_grows`, `pane_widths_clamp_a_shrink_and_give_the_columns_back`, `terminal_resize_keeps_the_tree_columns`, `stepwise_terminal_resize_keeps_the_launch_tree_columns_on_every_surface`, `the_first_pane_paint_fixes_the_capped_launch_tree_width`, `pty_tree_keeps_columns_on_resize`, `pty_tree_launch_width_caps_at_eighty_columns` |
+| `keeps-share` | The tree keeps its share of the width when the terminal resizes; the shrink clamp does not change the share, and only the default share is capped. | `a_tree_share_gives_its_columns_back`, `pane_widths_clamp_a_shrink_and_give_the_columns_back`, `terminal_resize_keeps_the_tree_share`, `stepwise_terminal_resize_keeps_the_tree_share_on_every_surface`, `only_the_default_tree_share_is_capped`, `pty_tree_keeps_its_share_on_resize`, `pty_tree_launch_width_caps_at_eighty_columns` |
+| `full-width` | The full-width key shows the focused pane alone at the full width, with no divider, and follows the focus. | `full_width_shows_only_the_focused_pane_on_every_surface`, `the_full_width_pane_is_the_focused_one`, `pty_full_width_pane_follows_the_focus` |
 
-| Surface | Tab | Depth | Pane | Looks | Code anchors | `divider` | `diff-rule` | `hover` | `keeps-cols` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `workspace` | Workspace | any | both | boxed, flat | `click_at`, `press_split_hit`, `hit_split`, `resize_edges_take_mouse`, `hovered_resize_edge` | supported | supported | supported | supported |
-| `compare` | Compare | - | both | boxed, flat | `click_at`, `press_split_hit`, `hit_split`, `resize_edges_take_mouse`, `hovered_resize_edge` | supported | supported | supported | supported |
-| `explorer` | Explorer | - | both | boxed, flat | `explorer_click`, `press_split_hit`, `hit_split`, `resize_edges_take_mouse`, `hovered_resize_edge`, `draw_explorer_tab` | supported | supported | supported | supported |
-| `prs-tab` | PRs | - | both | boxed, flat | `click_at`, `resize_edges_take_mouse`, `draw_prs_tab` | n/a: the detail pane takes a fixed third of the width | n/a: the PRs tab paints no diff | n/a: the PRs tab has no edge to drag | n/a: the detail pane takes a fixed third of the width |
+| Surface | Tab | Depth | Pane | Looks | Code anchors | `divider` | `diff-rule` | `hover` | `keeps-share` | `full-width` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `workspace` | Workspace | any | both | boxed, flat | `click_at`, `press_split_hit`, `hit_split`, `resize_edges_take_mouse`, `hovered_resize_edge` | supported | supported | supported | supported | supported |
+| `compare` | Compare | - | both | boxed, flat | `click_at`, `press_split_hit`, `hit_split`, `resize_edges_take_mouse`, `hovered_resize_edge` | supported | supported | supported | supported | supported |
+| `explorer` | Explorer | - | both | boxed, flat | `explorer_click`, `press_split_hit`, `hit_split`, `resize_edges_take_mouse`, `hovered_resize_edge`, `draw_explorer_tab` | supported | supported | supported | supported | supported |
+| `prs-tab` | PRs | - | both | boxed, flat | `click_at`, `resize_edges_take_mouse`, `draw_prs_tab` | n/a: the detail pane takes a fixed third of the width | n/a: the PRs tab paints no diff | n/a: the PRs tab has no edge to drag | n/a: the detail pane takes a fixed third of the width | n/a: the PRs tab lays out its own panes |
 
 ### `horizontal-pan` — Horizontal pan
 

@@ -97,9 +97,13 @@ pub enum Action {
     BackClick,
     /// Move the tree / right split by this many 5% steps (`<` / `>`).
     ///
-    /// Negative narrows the tree. Session-only, like a divider drag, and
-    /// clamped the same way.
+    /// Negative narrows the tree. Clamped and saved per workspace like a
+    /// divider drag. Ends a full-width pane ([`Self::ToggleFullWidthPane`]).
     ResizeTree(i32),
+    /// Give the focused pane the full width, or bring the split back (`|`).
+    ///
+    /// Session-only. While it is on, the focused pane is the one shown.
+    ToggleFullWidthPane,
     ToggleDiffMode,
     /// Toggle soft word-wrap on file diffs (`\`).
     ///

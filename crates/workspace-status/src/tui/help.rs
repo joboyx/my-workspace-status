@@ -27,15 +27,16 @@ use super::bindings::{
     chips, BLAME_MENU, BRANCH_PICKER, CLEAR_GRAPH_FOCUS, CLOSE_TAB, COMMENT, COPY_COMMENTS,
     COPY_ENTITY_REFERENCE, CTRL_C_EXIT, DEFAULT_BRANCH, EXPAND_COMMIT_MESSAGE, FETCH, FLAT_OR_TREE,
     FOCUS_THIS_FEATURE, FOLD_FINISHED_PR_GROUPS, FOLD_ROW, FOLD_SUBTREE, FULL_FILE_CONTEXT,
-    GO_TO_BOTTOM, GO_TO_FILE, GO_TO_FILE_F, GO_TO_TOP, GRAPH_CREATE_BRANCH, GRAPH_FOCUS_BRANCHES,
-    GRAPH_MERGE, GRAPH_STASH_APPLY, GRAPH_STASH_DROP, GRAPH_STASH_POP, HALF_PAGE_DOWN,
-    HALF_PAGE_UP, HIGHLIGHT_LINES, ICON_POPOVER, IGNORE_WHITESPACE, INLINE_OR_SPLIT, KEYMAP_HELP,
-    LINE_BLAME, MARK_REVIEWED, MOVE_DOWN, MOVE_TO_END, MOVE_TO_START, MOVE_UP, NARROW_TREE,
-    NAV_BACK, NAV_ENTER, NEXT_FILE_TAB, NEXT_MATCH, NEXT_TAB, OPEN_IN_DIFF_TOOL, OPEN_IN_EDITOR,
-    OPEN_IN_EXPLORER, OPEN_PR, OPEN_PR_CI, OTHER_PANE, PAGE_DOWN, PAGE_UP, PAN_LEFT, PAN_RIGHT,
-    PREVIOUS_FILE_TAB, PREVIOUS_MATCH, PREVIOUS_TAB, PRS_TAB, PULL, PUSH, QUICK_OPEN_COMMANDS,
-    QUIT, REFRESH, REMOVE_WORKTREE, REVERT, SEARCH_IN_FILES, SEARCH_PANE, SHOW_HIDDEN, STAGE,
-    STASH_MENU, TOGGLE_MOUSE, UNSTAGE, VIEW_REMOTELY, WIDEN_TREE, WRAP_DIFF,
+    FULL_WIDTH_PANE, GO_TO_BOTTOM, GO_TO_FILE, GO_TO_FILE_F, GO_TO_TOP, GRAPH_CREATE_BRANCH,
+    GRAPH_FOCUS_BRANCHES, GRAPH_MERGE, GRAPH_STASH_APPLY, GRAPH_STASH_DROP, GRAPH_STASH_POP,
+    HALF_PAGE_DOWN, HALF_PAGE_UP, HIGHLIGHT_LINES, ICON_POPOVER, IGNORE_WHITESPACE,
+    INLINE_OR_SPLIT, KEYMAP_HELP, LINE_BLAME, MARK_REVIEWED, MOVE_DOWN, MOVE_TO_END, MOVE_TO_START,
+    MOVE_UP, NARROW_TREE, NAV_BACK, NAV_ENTER, NEXT_FILE_TAB, NEXT_MATCH, NEXT_TAB,
+    OPEN_IN_DIFF_TOOL, OPEN_IN_EDITOR, OPEN_IN_EXPLORER, OPEN_PR, OPEN_PR_CI, OTHER_PANE,
+    PAGE_DOWN, PAGE_UP, PAN_LEFT, PAN_RIGHT, PREVIOUS_FILE_TAB, PREVIOUS_MATCH, PREVIOUS_TAB,
+    PRS_TAB, PULL, PUSH, QUICK_OPEN_COMMANDS, QUIT, REFRESH, REMOVE_WORKTREE, REVERT,
+    SEARCH_IN_FILES, SEARCH_PANE, SHOW_HIDDEN, STAGE, STASH_MENU, TOGGLE_MOUSE, UNSTAGE,
+    VIEW_REMOTELY, WIDEN_TREE, WRAP_DIFF,
 };
 use super::icons::{IconGroup, IconSpec, ICON_CATALOG};
 
@@ -239,11 +240,12 @@ const HELP_DASH_EXPLORER: HelpEntry = HelpEntry {
     desc: "Explorer tab",
 };
 
-/// `< >` on the Workspace and compare tabs (VIEW). The commit message
+/// `< > |` on every tab with a tree / right split (VIEW, and EXPLORER on an
+/// Explorer tab). One row, so the help keeps its height. The commit message
 /// height has no key: the palette rows set it.
 const HELP_PANE_SIZES: HelpEntry = HelpEntry {
-    keys: chips!(NARROW_TREE.chip, WIDEN_TREE.chip),
-    desc: "tree width",
+    keys: chips!(NARROW_TREE.chip, WIDEN_TREE.chip, FULL_WIDTH_PANE.chip),
+    desc: "tree width · full width",
 };
 
 /// `.` and `*` everywhere but the Explorer tab (VIEW): the two keys that
@@ -544,10 +546,7 @@ pub const HELP_EXPLORER_GROUP: HelpGroup = HelpGroup {
             keys: FOLD_SUBTREE.chip,
             desc: "toggle folder subtree",
         },
-        HelpEntry {
-            keys: chips!(NARROW_TREE.chip, WIDEN_TREE.chip),
-            desc: "tree width",
-        },
+        HELP_PANE_SIZES,
         HelpEntry {
             keys: chips!(LINE_BLAME.chip, BLAME_MENU.chip),
             desc: "line blame · blame menu (file pane)",
@@ -1562,7 +1561,7 @@ mod tests {
         assert!(view_keys.contains(&"'"));
         assert!(!view_keys.contains(&"y '"));
         assert!(view_keys.contains(&"Esc"));
-        assert!(view_keys.contains(&"< >"));
+        assert!(view_keys.contains(&"< > |"));
         assert_eq!(
             HELP_GROUPS[2]
                 .entries
@@ -1821,7 +1820,7 @@ mod tests {
         assert_eq!(help_groups(HelpTab::Explorer)[1].title, "EXPLORER");
         assert_eq!(help_groups(HelpTab::Explorer)[0], HELP_TAB_MOVE_GROUP);
         assert_eq!(help_groups(HelpTab::Explorer)[2], HELP_EXPLORER_VIEW_GROUP);
-        // `-` is the parent folder here: no Workspace `-` row. `< >` is
+        // `-` is the parent folder here: no Workspace `-` row. `< > |` is
         // listed once, in EXPLORER, not as the shared VIEW row.
         for group in help_groups(HelpTab::Explorer) {
             for entry in group.entries {
@@ -1835,7 +1834,7 @@ mod tests {
             .flat_map(|g| g.entries.iter())
             .filter(|entry| entry.keys == HELP_PANE_SIZES.keys)
             .count();
-        assert_eq!(tree_width_rows, 1, "`< >` once, in EXPLORER");
+        assert_eq!(tree_width_rows, 1, "`< > |` once, in EXPLORER");
         let rows: Vec<String> = HELP_EXPLORER_GROUP
             .entries
             .iter()
@@ -1852,7 +1851,7 @@ mod tests {
             "Esc h file pane back to tree",
             "/ n N search tree rows",
             "zz toggle folder subtree",
-            "< > tree width",
+            "< > | tree width · full width",
             "B A line blame · blame menu",
             "; V y comment",
             "space mark changed file reviewed",

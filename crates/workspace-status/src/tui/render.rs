@@ -708,88 +708,95 @@ struct ResizeEdgeArea {
     right_inner: Rect,
 }
 
-/// Tree / graph / files pane on the left and graph / files / diff on the
-/// right (Workspace and compare tabs), plus their layout for mouse hits.
-/// Returns the geometry the resize-edge highlight paints over, once the
-/// overlays have painted.
-fn draw_panes(frame: &mut Frame<'_>, pane_area: Rect, state: &mut AppState) -> ResizeEdgeArea {
-    let widths = pane_widths(
-        pane_area.width,
-        state.paint_tree_width_cols(pane_area.width),
-    );
-    let panes = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Length(widths.tree_width),
-            Constraint::Min(MIN_PANE_COLS),
-        ])
-        .split(pane_area);
+/// Outer rects of the left and right pane in `area`.
+///
+/// A pane that is hidden because the other one has the full width
+/// ([`AppState::full_width_pane`]) keeps the full size but starts past
+/// `area`'s right edge: page keys, pan clamps, and the split / inline choice
+/// read the size it shows at once focused, and no press or wheel can land on
+/// it. It never paints.
+#[derive(Clone, Copy, Debug)]
+struct PaneSplit {
+    left: Rect,
+    right: Rect,
+    /// The pane with the full width; `None` while both show.
+    full_width: Option<FocusPane>,
+}
 
-    let left_is_files = state.drill.is_diff() || state.is_compare_tab();
-    let left_is_graph = !state.is_compare_tab() && state.drill.is_files();
-    let left_name = state.left_pane_title();
-    let palette = state.theme.palette();
-    let left_pane = draw_pane_chrome(
-        frame,
-        panes[0],
-        left_name,
-        state.focus == FocusPane::Left,
-        palette.sidebar,
-        state,
-    );
-    let tree_inner = left_pane.inner;
-    if left_is_files {
-        let cursor = state.commit_files_cursor();
-        let col_offset = state.left_col_offset as usize;
-        // A range compare has no single commit message: its list takes
-        // the whole pane. A Diff commit vs parent tab pins the commit's
-        // footer like a depth-2 drill.
-        if state.is_range_compare_tab() {
-            draw_commit_file_list(frame, tree_inner, state, cursor, col_offset);
-        } else {
-            draw_commit_detail(frame, tree_inner, state, cursor, col_offset);
+impl PaneSplit {
+    fn new(area: Rect, state: &AppState) -> Self {
+        let full_width = state.full_width_pane();
+        let off_screen = Rect {
+            x: area.right(),
+            ..area
+        };
+        let (left, right) = match full_width {
+            Some(FocusPane::Left) => (area, off_screen),
+            Some(FocusPane::Right) => (off_screen, area),
+            None => {
+                let widths = pane_widths(area.width, state.tree_width_cols(area.width));
+                let panes = Layout::default()
+                    .direction(Direction::Horizontal)
+                    .constraints([
+                        Constraint::Length(widths.tree_width),
+                        Constraint::Min(MIN_PANE_COLS),
+                    ])
+                    .split(area);
+                (panes[0], panes[1])
+            }
+        };
+        Self {
+            left,
+            right,
+            full_width,
         }
-    } else if left_is_graph {
-        draw_graph(frame, tree_inner, state, state.left_col_offset);
-    } else {
-        draw_tree(frame, tree_inner, state);
     }
-    bleed_flat_pad(frame, left_pane);
 
-    let right_name = if state.is_compare_tab() {
-        "diff"
-    } else if state.drill.is_files() {
-        "files"
-    } else if state.drill.is_diff() || state.right_is_diff() {
-        "diff"
+    fn shows(&self, pane: FocusPane) -> bool {
+        self.full_width.is_none_or(|shown| shown == pane)
+    }
+
+    /// Record which columns belong to which pane, for mouse hits.
+    fn record(&self, layout: &mut LayoutHit) {
+        layout.right_x = self.right.x;
+        layout.outer_tree_width = match self.full_width {
+            Some(_) => 0,
+            None => self.left.width,
+        };
+    }
+}
+
+/// Tree / graph / files pane on the left and graph / files / diff on the
+/// right (Workspace and compare tabs), or the focused one alone at full
+/// width, plus their layout for mouse hits. Returns the geometry the
+/// resize-edge highlight paints over, once the overlays have painted.
+fn draw_panes(frame: &mut Frame<'_>, pane_area: Rect, state: &mut AppState) -> ResizeEdgeArea {
+    let panes = PaneSplit::new(pane_area, state);
+    let left_pane = if panes.shows(FocusPane::Left) {
+        draw_left_pane(frame, panes.left, state)
     } else {
-        "graph"
+        pane_content(panes.left, state.background)
     };
-    let right_pane = draw_pane_chrome(
-        frame,
-        panes[1],
-        right_name,
-        state.focus == FocusPane::Right,
-        palette.surface,
-        state,
-    );
+    let tree_inner = left_pane.inner;
+    let right_pane = if panes.shows(FocusPane::Right) {
+        draw_right_pane(frame, panes.right, state)
+    } else {
+        pane_content(panes.right, state.background)
+    };
     let right_inner = right_pane.inner;
-    state.layout.diff_pane_width = right_inner.width;
-    state.layout.diff_pane_height = right_inner.height;
-    draw_right(frame, right_inner, state);
-    bleed_flat_pad(frame, right_pane);
 
+    panes.record(&mut state.layout);
     state.layout.tree_x = tree_inner.x;
     state.layout.tree_y = tree_inner.y;
     state.layout.tree_width = tree_inner.width;
     state.layout.tree_height = tree_inner.height;
-    state.layout.right_x = panes[1].x;
-    state.layout.outer_tree_width = panes[0].width;
     state.layout.diff_pane_width = right_inner.width;
     state.layout.diff_pane_height = right_inner.height;
     state.layout.diff_content_x = right_inner.x;
-    // No rule to drag while a folder summary stands in for the diff.
-    state.layout.diff_split_rule_x = if state.right_is_diff()
+    // No rule to drag while a folder summary stands in for the diff, or
+    // while the right pane is hidden.
+    state.layout.diff_split_rule_x = if panes.shows(FocusPane::Right)
+        && state.right_is_diff()
         && state.folder_summary().is_none()
         && state.diff_layout() == DiffMode::SideBySide
     {
@@ -838,10 +845,74 @@ fn draw_panes(frame: &mut Frame<'_>, pane_area: Rect, state: &mut AppState) -> R
         state.layout.files_list_offset = start;
     }
     ResizeEdgeArea {
-        left: panes[0],
+        left: panes.left,
         left_rows: left_pane.rows,
         right_inner,
     }
+}
+
+/// The left pane of a Workspace or compare tab in `area`: the tree, the
+/// graph beside commit files, or the commit-file list.
+fn draw_left_pane(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) -> PaneArea {
+    let left_is_files = state.drill.is_diff() || state.is_compare_tab();
+    let left_is_graph = !state.is_compare_tab() && state.drill.is_files();
+    let left_name = state.left_pane_title();
+    let palette = state.theme.palette();
+    let left_pane = draw_pane_chrome(
+        frame,
+        area,
+        left_name,
+        state.focus == FocusPane::Left,
+        palette.sidebar,
+        state,
+    );
+    let tree_inner = left_pane.inner;
+    if left_is_files {
+        let cursor = state.commit_files_cursor();
+        let col_offset = state.left_col_offset as usize;
+        // A range compare has no single commit message: its list takes
+        // the whole pane. A Diff commit vs parent tab pins the commit's
+        // footer like a depth-2 drill.
+        if state.is_range_compare_tab() {
+            draw_commit_file_list(frame, tree_inner, state, cursor, col_offset);
+        } else {
+            draw_commit_detail(frame, tree_inner, state, cursor, col_offset);
+        }
+    } else if left_is_graph {
+        draw_graph(frame, tree_inner, state, state.left_col_offset);
+    } else {
+        draw_tree(frame, tree_inner, state);
+    }
+    bleed_flat_pad(frame, left_pane);
+    left_pane
+}
+
+/// The right pane of a Workspace or compare tab in `area`: the graph, the
+/// commit files, or a diff.
+fn draw_right_pane(frame: &mut Frame<'_>, area: Rect, state: &mut AppState) -> PaneArea {
+    let right_name = if state.is_compare_tab() {
+        "diff"
+    } else if state.drill.is_files() {
+        "files"
+    } else if state.drill.is_diff() || state.right_is_diff() {
+        "diff"
+    } else {
+        "graph"
+    };
+    let right_pane = draw_pane_chrome(
+        frame,
+        area,
+        right_name,
+        state.focus == FocusPane::Right,
+        state.theme.palette().surface,
+        state,
+    );
+    let right_inner = right_pane.inner;
+    state.layout.diff_pane_width = right_inner.width;
+    state.layout.diff_pane_height = right_inner.height;
+    draw_right(frame, right_inner, state);
+    bleed_flat_pad(frame, right_pane);
+    right_pane
 }
 
 /// File view body copy while it loads.
@@ -1218,9 +1289,8 @@ fn draw_file_body(frame: &mut Frame<'_>, pane: PaneArea, state: &mut AppState) {
 /// look). [`BackgroundMode::Paint`]: `area` is filled with `bg`, no border
 /// glyphs, and row 0 is the title row ([`flat_title_line`]): the title and
 /// a rule to the right edge whose colours show focus. Focus never moves
-/// the content. Returns the pane's [`PaneArea`]: boxed, the block's inner
-/// rect; flat, `area` less its first row and [`FLAT_PAD_COLS`] on each
-/// side. Call [`bleed_flat_pad`] once the content has drawn.
+/// the content. Returns the pane's [`PaneArea`] ([`pane_content`]). Call
+/// [`bleed_flat_pad`] once the content has drawn.
 fn draw_pane_chrome(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -1230,15 +1300,15 @@ fn draw_pane_chrome(
     state: &AppState,
 ) -> PaneArea {
     let palette = state.theme.palette();
+    let content = pane_content(area, state.background);
     if state.background == BackgroundMode::Terminal {
         let block = Block::default()
             .borders(Borders::ALL)
             .title(pane_title(title))
             .title_style(Style::default().fg(palette.heading))
             .border_style(pane_border(focused, palette));
-        let inner = block.inner(area);
         frame.render_widget(block, area);
-        return PaneArea { inner, rows: inner };
+        return content;
     }
     fill_bg(frame, area, bg);
     if area.height > 0 {
@@ -1252,6 +1322,16 @@ fn draw_pane_chrome(
             )),
             Rect { height: 1, ..area },
         );
+    }
+    content
+}
+
+/// Where the rows of a pane in `area` go: boxed, inside the border; flat,
+/// `area` less its first row and [`FLAT_PAD_COLS`] on each side.
+fn pane_content(area: Rect, background: BackgroundMode) -> PaneArea {
+    if background == BackgroundMode::Terminal {
+        let inner = Block::default().borders(Borders::ALL).inner(area);
+        return PaneArea { inner, rows: inner };
     }
     let chrome = area.height.min(FLAT_CHROME_ROWS);
     let rows = Rect {
@@ -1283,7 +1363,7 @@ const FLAT_CHROME_ROWS: u16 = 1;
 /// backgrounds and the selection bar run into them ([`bleed_flat_pad`]).
 const FLAT_PAD_COLS: u16 = 1;
 
-/// Where a pane's rows go, from [`draw_pane_chrome`].
+/// Where a pane's rows go, from [`pane_content`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct PaneArea {
     /// Content rect: rows draw here. Inside the border when boxed, inside
@@ -1471,9 +1551,9 @@ fn fill_bg(frame: &mut Frame<'_>, area: Rect, bg: Color) {
     frame.buffer_mut().set_style(area, Style::default().bg(bg));
 }
 
-/// The active Explorer tab: the checkout's file tree on the left (titled
-/// with the checkout path, on `sidebar` in paint mode) and the inner file
-/// tabs on the right (on `surface`): a row of inner tab labels
+/// The active Explorer tab (or its focused pane alone at full width): the
+/// checkout's file tree on the left (titled with the checkout path, on
+/// `sidebar` in paint mode) and the inner file tabs on the right (on `surface`): a row of inner tab labels
 /// ([`draw_explorer_file_tabs`]) over the active one — the whole-file
 /// worktree diff of a changed file or the body of a clean one. With no
 /// inner tab, a folder row shows a short hint. Both panes go through
@@ -1489,14 +1569,8 @@ fn draw_explorer_tab(
     area: Rect,
     state: &mut AppState,
 ) -> Option<ResizeEdgeArea> {
-    let widths = pane_widths(area.width, state.paint_tree_width_cols(area.width));
-    let panes = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Length(widths.tree_width),
-            Constraint::Min(MIN_PANE_COLS),
-        ])
-        .split(area);
+    let panes = PaneSplit::new(area, state);
+    panes.record(&mut state.layout);
     let palette = state.theme.palette();
     let tab = state.tabs.active_explorer()?;
     let preview_title = match tab.active_inner().map(|inner| &inner.view) {
@@ -1512,41 +1586,55 @@ fn draw_explorer_tab(
     let rows = tab.tree.rows(&status);
     let cursor = tab.tree.cursor_index(&rows);
     let folder = cursor.is_some_and(|index| rows[index].is_dir);
-    let tree_pane = draw_pane_chrome(
-        frame,
-        panes[0],
-        &tab.checkout,
-        state.focus == FocusPane::Left,
-        palette.sidebar,
-        state,
-    );
+    let tree_shown = panes.shows(FocusPane::Left);
+    let tree_pane = if tree_shown {
+        draw_pane_chrome(
+            frame,
+            panes.left,
+            &tab.checkout,
+            state.focus == FocusPane::Left,
+            palette.sidebar,
+            state,
+        )
+    } else {
+        pane_content(panes.left, state.background)
+    };
     let tree_inner = tree_pane.inner;
     state.layout.explorer_tree = tree_inner;
     state.layout.explorer_tree_rows = tree_pane.rows;
-    draw_explorer_tree(frame, tree_inner, state, &rows, cursor, &status);
-    bleed_flat_pad(frame, tree_pane);
+    if tree_shown {
+        draw_explorer_tree(frame, tree_inner, state, &rows, cursor, &status);
+        bleed_flat_pad(frame, tree_pane);
+    }
     if let Some(tab) = state.tabs.active_explorer_mut() {
         tab.painted_rel = cursor.map(|index| rows[index].rel.clone());
     }
 
-    let right_pane = draw_pane_chrome(
-        frame,
-        panes[1],
-        &preview_title,
-        state.focus == FocusPane::Right,
-        palette.surface,
-        state,
-    );
+    let preview_shown = panes.shows(FocusPane::Right);
+    let right_pane = if preview_shown {
+        draw_pane_chrome(
+            frame,
+            panes.right,
+            &preview_title,
+            state.focus == FocusPane::Right,
+            palette.surface,
+            state,
+        )
+    } else {
+        pane_content(panes.right, state.background)
+    };
     let mut body_pane = right_pane;
     if has_files && right_pane.inner.height > 0 {
-        draw_explorer_file_tabs(
-            frame,
-            Rect {
-                height: 1,
-                ..right_pane.inner
-            },
-            state,
-        );
+        if preview_shown {
+            draw_explorer_file_tabs(
+                frame,
+                Rect {
+                    height: 1,
+                    ..right_pane.inner
+                },
+                state,
+            );
+        }
         for rect in [&mut body_pane.inner, &mut body_pane.rows] {
             rect.y += 1;
             rect.height -= 1;
@@ -1555,14 +1643,12 @@ fn draw_explorer_tab(
     let right_inner = body_pane.inner;
     state.layout.explorer_preview = right_inner;
     state.layout.explorer_preview_rows = body_pane.rows;
-    state.layout.right_x = panes[1].x;
-    state.layout.outer_tree_width = panes[0].width;
     state.layout.right_y = right_inner.y;
     state.layout.diff_content_x = right_inner.x;
     state.layout.diff_pane_width = right_inner.width;
     state.layout.diff_pane_height = right_inner.height;
     let edges = ResizeEdgeArea {
-        left: panes[0],
+        left: panes.left,
         left_rows: tree_pane.rows,
         right_inner,
     };
@@ -1573,10 +1659,14 @@ fn draw_explorer_tab(
         .map(|inner| matches!(inner.view, ExplorerPreview::File(_)));
     // A changed file's diff paints side by side as on the Workspace, with
     // the same RULE to drag.
-    state.layout.diff_split_rule_x = (view == Some(false)
+    state.layout.diff_split_rule_x = (preview_shown
+        && view == Some(false)
         && right_inner.width > 0
         && state.diff_layout() == DiffMode::SideBySide)
         .then(|| diff_split_rule_x(right_inner.x, right_inner.width, state.diff_split_fraction));
+    if !preview_shown {
+        return Some(edges);
+    }
     // The inner tab row keeps the pane fill in its pad cells; only the
     // body rows bleed.
     if right_inner.width == 0 || right_inner.height == 0 {

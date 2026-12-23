@@ -704,6 +704,13 @@ pub const PALETTE_COMMANDS: &[PaletteCommand] = &[
         CommandScope::NoHighlight,
     ),
     bound(
+        "Full-width pane",
+        bindings::FULL_WIDTH_PANE,
+        CommandGroup::View,
+        &["maximize", "zoom", "one pane", "hide tree", "split"],
+        CommandScope::NoHighlight,
+    ),
+    bound(
         "Ignore / show whitespace",
         bindings::IGNORE_WHITESPACE,
         CommandGroup::View,
@@ -858,6 +865,15 @@ pub fn command_matches(command: &PaletteCommand, query: &str) -> bool {
             .any(|alias| alias.to_ascii_lowercase().contains(&q))
 }
 
+/// True when the lower-case query `q` starts a word of `title`. A match
+/// inside a word (`-w` in `Full-width pane`) does not name the row.
+fn title_names(title: &str, q: &str) -> bool {
+    let title = title.to_ascii_lowercase();
+    title
+        .match_indices(q)
+        .any(|(at, _)| !title[..at].ends_with(|c: char| c.is_alphanumeric()))
+}
+
 /// Case-insensitive substring on title, key chips, and group (not aliases).
 ///
 /// `query` is already trimmed and lowercase. An empty query matches.
@@ -996,13 +1012,15 @@ impl CommandPaletteState {
     /// ranking is: title match > exact alias > key chip / group > alias
     /// substring.
     ///
-    /// - A row whose title contains the query keeps today's rule alone:
+    /// - A title that has the query at the start of a word
+    ///   ([`title_names`]) keeps the plain rule alone:
     ///   rows found by title, key chips, or group land (`exit` in a
     ///   highlight lands on Exit highlight, not on Quit's `exit` alias).
     /// - With no such title, rows with an alias equal to the query
     ///   (trimmed, case-insensitive) come first, in table order, ahead of
     ///   the rest of that set, and no row of it is dropped: `-w` lands on
-    ///   Ignore / show whitespace before Close tab (its `Ctrl-w` chip).
+    ///   Ignore / show whitespace before Close tab (its `Ctrl-w` chip) and
+    ///   Full-width pane.
     ///   Those rows ([`Self::exact_alias_rows`]) take the cursor even while
     ///   disabled, so Enter says why instead of running the next row.
     /// - Rows found by key chips or group outrank rows found only by an
@@ -1037,17 +1055,17 @@ impl CommandPaletteState {
     /// Indexes into [`Self::rows`] of the rows whose alias equals the
     /// filter (trimmed, case-insensitive) and whose scope fits, in table
     /// order. Empty for a blank filter, while the go-to-line row shows, and
-    /// when a fitting row's title contains the filter (a title match
-    /// outranks an exact alias). [`Self::landing_rows`] puts them first.
+    /// when a fitting row's title names the filter ([`title_names`]; such a
+    /// title outranks an exact alias). [`Self::landing_rows`] puts them first.
     pub fn exact_alias_rows(&self, highlighted: bool) -> Vec<usize> {
         if self.go_to_line().is_some() {
             return Vec::new();
         }
         let visible = self.visible();
         let q = self.filter.trim().to_ascii_lowercase();
-        let title_named = visible.iter().any(|command| {
-            command.scope.fits(highlighted) && command.title.to_ascii_lowercase().contains(&q)
-        });
+        let title_named = visible
+            .iter()
+            .any(|command| command.scope.fits(highlighted) && title_names(command.title, &q));
         if q.is_empty() || title_named {
             return Vec::new();
         }
@@ -1311,14 +1329,15 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let landing = |query: &str| landing_in(query, false);
-        // `-w` is an exact alias; Close tab's `Ctrl-w` chip also names it
-        // and stays, after it.
-        assert_eq!(titles("-w"), vec!["Close tab", "Ignore / show whitespace"]);
-        assert_eq!(landing("-w"), vec!["Ignore / show whitespace", "Close tab"]);
+        // `-w` is an exact alias; Close tab's `Ctrl-w` chip and the inside
+        // of the word Full-width also match it, and both stay, after it.
         assert_eq!(
-            landing(" -W "),
-            vec!["Ignore / show whitespace", "Close tab"]
+            titles("-w"),
+            vec!["Close tab", "Full-width pane", "Ignore / show whitespace"]
         );
+        let dash_w = vec!["Ignore / show whitespace", "Close tab", "Full-width pane"];
+        assert_eq!(landing("-w"), dash_w);
+        assert_eq!(landing(" -W "), dash_w);
         assert_eq!(landing("whitespace"), vec!["Ignore / show whitespace"]);
         // In a highlight the title Exit highlight beats Quit's `exit`
         // alias; outside one, Exit highlight is out of scope and Quit leads.

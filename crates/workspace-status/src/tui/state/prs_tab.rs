@@ -541,6 +541,7 @@ impl AppState {
             | Action::ToggleDiffWrap
             | Action::ToggleIgnoreWhitespace
             | Action::ResizeTree(_)
+            | Action::ToggleFullWidthPane
             | Action::ToggleReviewed
             | Action::Edit
             | Action::ExternalDiff

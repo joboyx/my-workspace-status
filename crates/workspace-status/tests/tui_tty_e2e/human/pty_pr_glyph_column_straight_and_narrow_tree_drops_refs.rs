@@ -73,8 +73,8 @@ fn fixture(
 /// (read off the cell grid), every row's glyph sits in the tree's edge
 /// cell, and the refs are on every row exactly when `inner` is 50 or more.
 ///
-/// A fresh launch, not a resize: a resize keeps the tree's columns, so
-/// only a launch gives a known inner width.
+/// A fresh launch: no key has set the tree's share, so the terminal width
+/// alone gives the inner width.
 fn launch_at(prefix: &str, cols: u16, inner: u16) {
     let (_root, workspace, forge, board) = fixture(prefix);
     let tui = PtySession::open_size_with_env(&workspace, cols, 36, &forge_env(&forge, &[]));
@@ -100,10 +100,10 @@ fn launch_at(prefix: &str, cols: u16, inner: u16) {
 /// whose other marks differ), fake `gh` / `glab` answers per state.
 ///
 /// Proof: at 140 columns each row ends in `<ref> <glyph>` (a 56-column
-/// tree, inner 54). The terminal then resizes to 100 columns (the tree
-/// keeps its columns), `<` narrows the tree twice (5 columns each, inner
-/// 49 then 44), the terminal goes back to 140 columns, and `>` widens the
-/// tree by 7 columns (inner 51). At each step every row's glyph sits in
+/// tree, inner 54). The terminal then resizes to 100 columns (40 columns,
+/// inner 38), `>` widens the tree three times (5 columns each, inner 43,
+/// 48, then 53), `<` narrows it once (inner 48), and the terminal goes back
+/// to 140 columns (the same 50%, 70 columns, inner 68). At each step every row's glyph sits in
 /// the pane's last cell (one column, read from the pane border), and the
 /// refs are on every row when the inner tree is 50 columns or wider and on
 /// no row when narrower. Reverting the ref drop keeps refs on a narrow
@@ -123,11 +123,12 @@ fn pty_pr_glyph_column_straight_and_narrow_tree_drops_refs() {
 
     // (terminal columns, key, inner tree width after it)
     for (cols, key, inner) in [
-        (100, None, 54),
-        (100, Some('<'), 49),
-        (100, Some('<'), 44),
-        (140, None, 44),
-        (140, Some('>'), 51),
+        (100, None, 38),
+        (100, Some('>'), 43),
+        (100, Some('>'), 48),
+        (100, Some('>'), 53),
+        (100, Some('<'), 48),
+        (140, None, 68),
     ] {
         match key {
             Some(key) => tui.key(key),
@@ -176,7 +177,7 @@ fn pty_pr_tree_of_50_columns_paints_refs() {
 ///
 /// Seed: as the boxed test. Proof: at 140 columns every row ends in
 /// `<ref> <glyph>` with the glyph in the tree's edge cell; at 100 columns,
-/// with the tree two `<` narrower (46 columns), every row ends in the
+/// with the tree two `<` narrower (30 columns), every row ends in the
 /// glyph alone, still in that cell. Reverting the flat edge placement or
 /// the ref drop fails the matching wait.
 #[test]

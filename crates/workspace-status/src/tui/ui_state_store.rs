@@ -1,18 +1,20 @@
 //! Persist TUI view state (last-used theme, activity sparkline, commit
-//! message rows, ignore whitespace, tree focus and show hidden repos per
-//! workspace) in a state file.
+//! message rows, ignore whitespace, and per workspace the tree focus, show
+//! hidden repos, and the tree pane's share of the width) in a state file.
 //!
 //! The theme that a palette `Theme: …` row sets, the activity sparkline
 //! toggle, the commit-message footer height a mouse drag sets, the
-//! last "ignore whitespace" diff setting, and the tree focus query and the
-//! "show hidden repos" toggle of each workspace root are state, not config:
+//! last "ignore whitespace" diff setting, and the tree focus query, the
+//! "show hidden repos" toggle, and the tree pane's share of the terminal
+//! width of each workspace root are state, not config:
 //! they live in one JSON file
 //! (`$XDG_STATE_HOME/my-workspace-status/ui-state.json`) and the user config
 //! file is never written. [`crate::settings::Settings`] loads it at launch;
 //! see [`super::theme::theme_id_from`] for the theme precedence. The tree
-//! focus and the show-hidden toggle have their own loads and saves
-//! ([`load_tree_focus`], [`save_tree_focus`], [`load_show_hidden`],
-//! [`save_show_hidden`]), keyed by [`super::viewed::workspace_store_id`].
+//! focus, the show-hidden toggle, and the tree share have their own loads
+//! and saves ([`load_tree_focus`], [`save_tree_focus`], [`load_show_hidden`],
+//! [`save_show_hidden`], [`load_tree_share`], [`save_tree_share`]), keyed by
+//! [`super::viewed::workspace_store_id`].
 //! So does the `gh` account cache of the PR lookups
 //! ([`load_pr_account_cache`], [`save_pr_account_cache`]).
 
@@ -38,22 +40,23 @@ const STORE_FILE_NAME: &str = "ui-state.json";
 /// `{"version": 1, "theme": "<slug>", "activitySparkline": false,
 /// "commitMessageLines": 6, "ignoreWhitespace": true,
 /// "treeFocus": {"<workspace store id>": "<query>"},
-/// "showHidden": {"<workspace store id>": true}}`.
+/// "showHidden": {"<workspace store id>": true},
+/// "treeShare": {"<workspace store id>": 0.35}}`.
 ///
 /// `version` is required; `theme`, `activitySparkline`,
-/// `commitMessageLines`, `ignoreWhitespace`, `treeFocus`, and `showHidden`
-/// are optional. An object with any other key (for example a config file
+/// `commitMessageLines`, `ignoreWhitespace`, `treeFocus`, `showHidden`, and
+/// `treeShare` are optional. An object with any other key (for example a config file
 /// that also has `version` and `theme`) is not a store: load ignores it and
 /// save leaves it unchanged. Save keeps the raw `theme` string and the raw
-/// `commitMessageLines`, `ignoreWhitespace`, `treeFocus`, and `showHidden`
-/// JSON values, so an unknown slug or a bad value survives a save of
-/// another key. `commitMessageLines`, `ignoreWhitespace`, `treeFocus`, and
-/// `showHidden` take any JSON value here: a bad value is only that key
-/// unset ([`saved_commit_msg_lines`], [`saved_ignore_whitespace`],
-/// [`saved_tree_focus`], [`saved_show_hidden`]), never the whole file
-/// foreign. `treeFocus` maps a workspace store id to its raw focus query,
-/// and `showHidden` maps it to `true` (an absent entry is off); a bad entry
-/// is only that workspace unset. `prAccountCache` maps `host/owner` to the
+/// `commitMessageLines`, `ignoreWhitespace`, `treeFocus`, `showHidden`, and
+/// `treeShare` JSON values, so an unknown slug or a bad value survives a
+/// save of another key. Those five take any JSON value here: a bad value is
+/// only that key unset ([`saved_commit_msg_lines`],
+/// [`saved_ignore_whitespace`], [`saved_tree_focus`], [`saved_show_hidden`],
+/// [`saved_tree_share`]), never the whole file foreign. `treeFocus` maps a
+/// workspace store id to its raw focus query, `showHidden` maps it to `true`
+/// (an absent entry is off), and `treeShare` maps it to a number between 0
+/// and 1; a bad entry is only that workspace unset. `prAccountCache` maps `host/owner` to the
 /// `gh` login that last could see that owner's repos
 /// ([`load_pr_account_cache`]); it holds no token.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -72,6 +75,8 @@ struct StoreFile {
     tree_focus: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     show_hidden: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tree_share: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pr_account_cache: Option<serde_json::Value>,
 }
@@ -118,8 +123,16 @@ fn saved_show_hidden(value: Option<&serde_json::Value>, workspace_id: &str) -> O
     workspace_entry(value, workspace_id)?.as_bool()
 }
 
+/// The saved tree share of `workspace_id` when `treeShare` is a JSON object
+/// and its entry for that id is a number above 0 and below 1; any other
+/// value reads as not saved.
+fn saved_tree_share(value: Option<&serde_json::Value>, workspace_id: &str) -> Option<f64> {
+    let share = workspace_entry(value, workspace_id)?.as_f64()?;
+    (share > 0.0 && share < 1.0).then_some(share)
+}
+
 /// The entry of `workspace_id` in a per-workspace key (`treeFocus`,
-/// `showHidden`) when that key is a JSON object; `None` otherwise.
+/// `showHidden`, `treeShare`) when that key is a JSON object; `None` otherwise.
 fn workspace_entry<'a>(
     value: Option<&'a serde_json::Value>,
     workspace_id: &str,
@@ -128,7 +141,7 @@ fn workspace_entry<'a>(
 }
 
 /// Set the entry of `workspace_id` in the per-workspace key `slot`
-/// (`treeFocus`, `showHidden`) and keep the entries of other workspaces.
+/// (`treeFocus`, `showHidden`, `treeShare`) and keep the entries of other workspaces.
 ///
 /// `Some(entry)` inserts or replaces the entry; a `slot` that is not a JSON
 /// object is replaced by a new object. `None` removes the entry and drops
@@ -381,6 +394,33 @@ pub fn save_show_hidden(path: &Path, workspace_id: &str, on: bool) -> io::Result
     update_store(path, |file| {
         let entry = on.then_some(serde_json::Value::Bool(true));
         set_workspace_entry(&mut file.show_hidden, workspace_id, entry);
+    })
+}
+
+/// The tree pane's share of the terminal width saved for the workspace root
+/// `workspace_id` (a [`super::viewed::workspace_store_id`]).
+///
+/// `None` when the file is missing, unreadable, foreign, or has another
+/// version (the [`load_ui_state`] rules), when `treeShare` is not a JSON
+/// object, when the workspace has no entry, or when its entry is not a
+/// number above 0 and below 1. A bad value never changes what the other keys
+/// load.
+pub fn load_tree_share(path: &Path, workspace_id: &str) -> Option<f64> {
+    let parsed = load_current_store(path)?;
+    saved_tree_share(parsed.tree_share.as_ref(), workspace_id)
+}
+
+/// Persist `share`, the tree pane's share of the terminal width, for the
+/// workspace root `workspace_id` (a [`super::viewed::workspace_store_id`]),
+/// and keep the other stored keys and the entries of other workspaces as
+/// they are.
+///
+/// A `treeShare` value that is not a JSON object is replaced by a new
+/// object. The user config file is never written. See [`update_store`] for
+/// the create, foreign-file, and lock rules.
+pub fn save_tree_share(path: &Path, workspace_id: &str, share: f64) -> io::Result<()> {
+    update_store(path, |file| {
+        set_workspace_entry(&mut file.tree_share, workspace_id, Some(share.into()));
     })
 }
 
@@ -1229,6 +1269,57 @@ mod tests {
     /// bool, loads as not saved; the other keys still load, the file is
     /// not foreign, a save of another key keeps the bad value as is, a save
     /// of `true` replaces it, and an off leaves a non-object as is.
+    #[test]
+    fn tree_share_is_saved_per_workspace_root_and_keeps_the_other_keys() {
+        let (dir, path) = temp_store();
+        assert_eq!(load_tree_share(&path, "ws-a"), None, "no file");
+        save_theme(&path, ThemeId::Nord).unwrap();
+        save_tree_focus(&path, "ws-a", Some("lib")).unwrap();
+        save_show_hidden(&path, "ws-a", true).unwrap();
+
+        save_tree_share(&path, "ws-a", 0.35).unwrap();
+        save_tree_share(&path, "ws-b", 0.5).unwrap();
+        save_tree_share(&path, "ws-a", 0.4125).unwrap();
+
+        assert_eq!(load_tree_share(&path, "ws-a"), Some(0.4125));
+        assert_eq!(load_tree_share(&path, "ws-b"), Some(0.5));
+        assert_eq!(load_tree_share(&path, "ws-c"), None);
+        assert_eq!(load_ui_state(&path).theme, Some(ThemeId::Nord));
+        assert_eq!(load_tree_focus(&path, "ws-a").as_deref(), Some("lib"));
+        assert_eq!(load_show_hidden(&path, "ws-a"), Some(true));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn bad_tree_share_is_unset_and_the_rest_still_loads() {
+        let (dir, path) = temp_store();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for bad in [
+            "0.4",
+            "null",
+            "[0.4]",
+            "{\"ws-a\":0}",
+            "{\"ws-a\":1}",
+            "{\"ws-a\":-0.4}",
+            "{\"ws-a\":40}",
+            "{\"ws-a\":\"0.4\"}",
+            "{\"ws-a\":null}",
+        ] {
+            let body = format!(
+                "{{\"version\":1,\"theme\":\"nord\",\"showHidden\":{{\"ws-a\":true}},\"treeShare\":{bad}}}\n"
+            );
+            fs::write(&path, &body).unwrap();
+            assert_eq!(load_tree_share(&path, "ws-a"), None, "{bad}");
+            assert_eq!(check_ui_state_bytes(body.as_bytes()), Ok(()), "{bad}");
+            assert_eq!(load_ui_state(&path).theme, Some(ThemeId::Nord), "{bad}");
+            assert_eq!(load_show_hidden(&path, "ws-a"), Some(true), "{bad}");
+
+            save_tree_share(&path, "ws-a", 0.3).unwrap();
+            assert_eq!(load_tree_share(&path, "ws-a"), Some(0.3), "{bad}");
+        }
+        fs::remove_dir_all(dir).ok();
+    }
+
     #[test]
     fn bad_show_hidden_is_unset_and_the_rest_still_loads() {
         let (dir, path) = temp_store();

@@ -12,18 +12,17 @@ fn wait_join(tui: &PtySession, cols: u16, join: u16, what: &str) {
     );
 }
 
-/// The tree pane keeps a remembered column width through terminal
-/// resizes, and `<` / `>` set it.
+/// The tree pane keeps its share of the terminal width through resizes, and
+/// `<` / `>` set the share.
 ///
-/// A 160-column launch fixes a 64-column tree (join at column 63). A
-/// wider terminal gives its extra columns to the right pane. `>` at 220
-/// columns adds round(5% of 220) = 11 columns. An 80-column terminal
-/// clamps the painted tree to 80 − 22 = 58 columns so the right pane
-/// keeps its minimum, and the 75 columns come back at 220. `<` takes the
-/// 11 columns away again. Fail if a resize moves the join back to a
-/// share of the terminal width.
+/// A 160-column launch paints a 64-column tree (join at column 63), 40%.
+/// The default share stops at 80 columns, so 220 columns paint 80. `>`
+/// there adds round(5% of 220) = 11 columns: 91, a share of 41.4%. An
+/// 80-column terminal then paints 33 columns, and 220 columns paint the 91
+/// again. `<` takes the 11 columns away. Fail if a resize keeps the columns
+/// instead of the share.
 #[test]
-fn pty_tree_keeps_columns_on_resize() {
+fn pty_tree_keeps_its_share_on_resize() {
     let (_root, workspace) = daily_workspace();
     let mut tui = PtySession::open_size(&workspace, 160, 40);
     let launch = wait_join_at_width(&tui, 160, "160-col first paint with a tree/right join");
@@ -31,33 +30,28 @@ fn pty_tree_keeps_columns_on_resize() {
 
     tui.resize(220, 40);
     let wide = wait_join_at_width(&tui, 220, "220-col repaint after the resize");
-    assert_eq!(
-        wide,
-        63,
-        "a wider terminal keeps the tree:\n{}",
-        tui.screen()
-    );
+    assert_eq!(wide, 79, "the default share, capped:\n{}", tui.screen());
 
     tui.key('>');
     wait_join(
         &tui,
         220,
-        74,
-        "`>` at 220 cols widens the tree to 75 columns",
+        90,
+        "`>` at 220 cols widens the tree to 91 columns",
     );
 
     tui.resize(80, 40);
-    wait_join(&tui, 80, 57, "80 cols clamp the tree to 58 columns");
+    wait_join(&tui, 80, 32, "80 cols paint the same share, 33 columns");
 
     tui.resize(220, 40);
-    wait_join(&tui, 220, 74, "220 cols give the tree its 75 columns back");
+    wait_join(&tui, 220, 90, "220 cols give the tree its 91 columns back");
 
     tui.key('<');
     wait_join(
         &tui,
         220,
-        63,
-        "`<` at 220 cols narrows the tree to 64 columns",
+        79,
+        "`<` at 220 cols narrows the tree to 80 columns",
     );
 }
 

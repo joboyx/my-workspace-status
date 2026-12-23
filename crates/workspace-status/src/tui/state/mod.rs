@@ -16,6 +16,7 @@ mod go_to_line;
 mod line_blame;
 mod outage;
 mod pan;
+mod pane_split;
 mod popover;
 mod prs_tab;
 mod pull_request;
@@ -122,10 +123,9 @@ use super::search_files::{SearchFilesState, SearchZone};
 use super::selection::TextSelection;
 use super::split::{
     diff_paint_width, diff_pane_mode, diff_split_fraction_from_col, graph_scroll_max,
-    hcol_from_col, hcol_from_delta, hit_split, launch_tree_width, list_hbar_rows, pane_widths,
-    step_tree_width, tree_width_from_col, vscroll_from_delta, vscroll_from_row, DiffMode,
-    HScrollbar, HScrollbarLayout, ResizeEdge, SplitDrag, SplitHit, SplitLayout, VScrollbar,
-    VScrollbarLayout, DIFF_SPLIT_FRACTION, NARROW_SXS,
+    hcol_from_col, hcol_from_delta, hit_split, list_hbar_rows, vscroll_from_delta,
+    vscroll_from_row, DiffMode, HScrollbar, HScrollbarLayout, ResizeEdge, SplitDrag, SplitHit,
+    SplitLayout, VScrollbar, VScrollbarLayout, DIFF_SPLIT_FRACTION, NARROW_SXS,
 };
 use super::stash::{
     checkout_path, resolve_stash_menu_key, row_is_hidden, stash_dirty_for_row,
@@ -310,6 +310,8 @@ pub struct LayoutHit {
     /// Terminal height in rows at the last paint (the whole frame).
     pub term_rows: u16,
     pub pane_height: u16,
+    /// Outer left-pane width; `0` while one pane has the full width, so
+    /// the divider band hits nothing.
     pub outer_tree_width: u16,
     pub diff_pane_width: u16,
     /// Right-pane content height: the rows under the pane's title (the top
@@ -1213,14 +1215,21 @@ pub struct AppState {
     commit_file_signatures: BTreeMap<String, String>,
     tree_ghosts: Vec<GhostRow<VisibleRow>>,
     commit_file_ghosts: Vec<GhostRow<CommitFileRow>>,
-    /// Remembered outer tree-pane width in columns, session-only (no
-    /// config key). `None` until the first pane paint fixes the launch
-    /// width ([`launch_tree_width`] of the terminal width then). A divider
-    /// drag and `<` / `>` set it; a terminal resize never does, so a
-    /// narrower terminal clamps only the painted width ([`pane_widths`])
-    /// and a wider one gives its extra columns to the right pane. Read it
-    /// through [`Self::tree_width_cols`].
-    pub tree_cols: Option<u16>,
+    /// Tree pane's share of the terminal width, one for every tab. `None`
+    /// is the default share ([`super::split::default_tree_width`]). A
+    /// divider drag and `<` / `>` set it and save it for this workspace
+    /// root; a terminal resize never does, so the tree keeps its share at
+    /// every width and a narrow terminal clamps only the painted columns
+    /// ([`super::split::pane_widths`]). Read it through
+    /// [`Self::tree_width_cols`].
+    pub tree_share: Option<f64>,
+    /// [`Self::tree_share`] as the UI-state store last loaded or saved it,
+    /// so an unchanged share is never written.
+    stored_tree_share: Option<f64>,
+    /// The focused pane has the full width and the other one is hidden
+    /// (`|`). Session-only. The PRs tab ignores it. Read it through
+    /// [`Self::full_width_pane`].
+    pane_full_width: bool,
     pub diff_split_fraction: f64,
     pub diff_mode: DiffMode,
     /// Soft-wrap file-diff code. On by default; `viewDefaults.wrap` sets the
@@ -1382,6 +1391,7 @@ impl AppState {
         // Hidden repos first: the focus restore rebuilds the tree over the
         // visible repos.
         state.restore_show_hidden();
+        state.restore_tree_share();
         state.restore_focus_query();
         // A checkout whose `git status` failed in the launch snapshot
         // starts the live-refresh outage at once.
@@ -1553,7 +1563,9 @@ impl AppState {
             commit_file_signatures: BTreeMap::new(),
             tree_ghosts: Vec::new(),
             commit_file_ghosts: Vec::new(),
-            tree_cols: None,
+            tree_share: None,
+            stored_tree_share: None,
+            pane_full_width: false,
             diff_split_fraction: DIFF_SPLIT_FRACTION,
             diff_mode: DiffMode::SideBySide,
             diff_wrap: true,
@@ -3450,7 +3462,7 @@ impl AppState {
             term_cols: self.layout.term_cols.max(1),
             term_rows: self.layout.pane_height.saturating_add(2).max(1),
             pane_height: self.layout.pane_height.max(1),
-            tree_width: self.layout.outer_tree_width.max(1),
+            tree_width: self.layout.outer_tree_width,
             diff_pane_width: self.layout.diff_pane_width,
             diff_content_x: self.layout.diff_content_x,
             flat_panes: self.background == BackgroundMode::Paint,
@@ -3520,35 +3532,6 @@ impl AppState {
             commit_msg_rule_y: self.layout.commit_msg_rule_y,
             commit_msg_rule_x: self.layout.commit_msg_rule_x,
             commit_msg_rule_width: self.layout.commit_msg_rule_width,
-        }
-    }
-
-    /// Session tree width in columns for a `term_cols`-wide terminal: the
-    /// remembered [`Self::tree_cols`], or the launch width before the
-    /// first pane paint fixes it. Not clamped: [`pane_widths`] clamps.
-    pub(crate) fn tree_width_cols(&self, term_cols: u16) -> u16 {
-        self.tree_cols
-            .unwrap_or_else(|| launch_tree_width(term_cols))
-    }
-
-    /// Session tree width for a pane paint `term_cols` wide. The first
-    /// pane paint fixes the launch width in [`Self::tree_cols`]; a frame
-    /// too small for the panes paints none and fixes nothing.
-    pub(crate) fn paint_tree_width_cols(&mut self, term_cols: u16) -> u16 {
-        *self
-            .tree_cols
-            .get_or_insert_with(|| launch_tree_width(term_cols))
-    }
-
-    /// Store the tree width of a divider press or drag at `col`. A column
-    /// that paints the tree at its current width (a press on the divider,
-    /// or a drag the clamp holds at a narrow terminal) keeps the stored
-    /// width, so it can come back when the terminal grows.
-    fn apply_tree_width_from_col(&mut self, col: u16) {
-        let cols = self.layout.term_cols.max(1);
-        let width = tree_width_from_col(cols, col);
-        if width != pane_widths(cols, self.tree_width_cols(cols)).tree_width {
-            self.tree_cols = Some(width);
         }
     }
 
@@ -4016,15 +3999,19 @@ impl AppState {
 
     /// Mouse release: ends any drag; a flat divider press still pending
     /// ([`Self::pad_press`], with the pane drag it armed) clicks the row
-    /// under it. A commit-message rule drag saves its rows
-    /// ([`Self::finish_commit_msg_drag`]). Then [`Self::release_mouse`].
+    /// under it. A pane divider drag saves the tree share
+    /// ([`Self::save_tree_share_if_changed`]) and a commit-message rule drag
+    /// its rows ([`Self::finish_commit_msg_drag`]). Then
+    /// [`Self::release_mouse`].
     fn release_press(&mut self) -> Effect {
         let press = self
             .pad_press
             .take()
             .filter(|_| matches!(self.drag, SplitDrag::Pane));
-        if let SplitDrag::CommitMsg { origin_lines, .. } = self.drag {
-            self.finish_commit_msg_drag(origin_lines);
+        match self.drag {
+            SplitDrag::Pane if press.is_none() => self.save_tree_share_if_changed(),
+            SplitDrag::CommitMsg { origin_lines, .. } => self.finish_commit_msg_drag(origin_lines),
+            _ => {}
         }
         self.drag = SplitDrag::None;
         let Some((col, row)) = press else {
@@ -4350,23 +4337,6 @@ impl AppState {
             (DiffMode::SideBySide, DiffMode::SideBySide) => "Diff: split".into(),
             (DiffMode::Inline, _) => "Diff: inline".into(),
         }
-    }
-
-    /// Move the tree / right split by `steps` steps (`<` / `>`), each 5% of
-    /// the terminal width in whole columns ([`step_tree_width`]), and
-    /// remember the new tree width. Session-only, like a drag. A step the
-    /// clamp refuses keeps the stored width.
-    fn resize_tree_by_steps(&mut self, steps: i32) -> Effect {
-        let cols = self.layout.term_cols.max(1);
-        let current = self.tree_width_cols(cols);
-        let stepped = step_tree_width(cols, current, steps);
-        if stepped == pane_widths(cols, current).tree_width {
-            let edge = if steps < 0 { "narrowest" } else { "widest" };
-            self.status = StatusMessage::warn(format!("tree pane is at its {edge}"));
-        } else {
-            self.tree_cols = Some(stepped);
-        }
-        Effect::None
     }
 
     fn toggle_diff_wrap(&mut self) -> Effect {
@@ -7197,11 +7167,9 @@ impl AppState {
         self.follow_graph_files()
     }
 
-    /// Record the new terminal width. The remembered [`Self::tree_cols`]
-    /// stay as they are: [`pane_widths`] clamps them at paint time, so a
-    /// tree a narrow terminal squeezed gets its columns back when the
-    /// terminal grows, and a wider terminal gives its extra columns to the
-    /// right pane. A resize before the first pane paint fixes no width.
+    /// Record the new terminal width. [`Self::tree_share`] stays as it is
+    /// and nothing is saved: the next paint takes the columns from the share
+    /// ([`Self::tree_width_cols`]), so the old size gives the old split back.
     fn apply_terminal_size(&mut self, cols: u16) {
         self.layout.term_cols = cols.max(1);
     }

@@ -336,6 +336,7 @@ impl AppState {
             | Action::Release
             | Action::BackClick
             | Action::ResizeTree(_)
+            | Action::ToggleFullWidthPane
             | Action::ToggleDiffMode
             | Action::ToggleDiffWrap
             | Action::ToggleIgnoreWhitespace

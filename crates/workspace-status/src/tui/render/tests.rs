@@ -1463,6 +1463,17 @@ fn tree_hwheel_pans_a_shown_file_view_that_can_pan_on_every_registry_tree_surfac
             assert_eq!(shown_view_pan(&state), 3, "{case}: not the view");
             state.dispatch(Action::PanDiff(-2));
 
+            state.dispatch(Action::ToggleFullWidthPane);
+            draw_state(&mut terminal, &mut state);
+            state.dispatch(wheel(3));
+            assert_eq!(
+                shown_view_pan(&state),
+                3,
+                "{case}: a full-width tree never pans the hidden view"
+            );
+            state.dispatch(Action::ToggleFullWidthPane);
+            state.dispatch(Action::PanDiff(-3));
+
             state.diff_wrap = true;
             draw_state(&mut terminal, &mut state);
             state.dispatch(wheel(3));
@@ -1508,10 +1519,10 @@ fn explorer_tree_stale_pan_clamps_at_paint_boxed_and_flat() {
         );
         assert_eq!(state.layout.explorer_tree_hbar.col_max, max, "{look}: bar");
 
-        // The tree keeps its columns through a resize: widen it too (96
-        // columns, 40% of 240), as `>` or a drag does.
+        // The default share stops at 80 columns: widen the tree to 96 (40%
+        // of 240), as `>` or a drag does.
         let mut wide = Terminal::new(TestBackend::new(240, 30)).unwrap();
-        state.tree_cols = Some(96);
+        state.set_tree_width(240, 96);
         draw_state(&mut wide, &mut state);
         let tree = state.layout.explorer_tree;
         let vbar = state.layout.explorer_tree_vbar.x.is_some();
@@ -1963,14 +1974,12 @@ fn resize_edges_drag_and_hover_on_every_registry_surface() {
     }
 }
 
-/// A terminal resized one column at a time keeps the tree columns the
-/// launch paint fixed, on every divider surface, in both looks: a wider
-/// terminal gives its extra columns to the right pane, the narrowest
-/// terminal clamps only the painted tree, and the tree gets its columns
-/// back when the terminal grows again. Each step is a `Resize` then a
-/// paint, as in the live loop.
+/// A terminal resized one column at a time keeps the tree's share, on every
+/// divider surface, in both looks: the narrowest terminal clamps only the
+/// painted tree, and the tree gets its columns back when the terminal grows
+/// again. Each step is a `Resize` then a paint, as in the live loop.
 #[test]
-fn stepwise_terminal_resize_keeps_the_launch_tree_columns_on_every_surface() {
+fn stepwise_terminal_resize_keeps_the_tree_share_on_every_surface() {
     const ROWS: u16 = 30;
     let resize_and_draw = |terminal: &mut Terminal<TestBackend>, state: &mut AppState, cols| {
         state.dispatch(Action::Resize { cols, rows: ROWS });
@@ -1984,16 +1993,27 @@ fn stepwise_terminal_resize_keeps_the_launch_tree_columns_on_every_surface() {
             let case = format!("{id} {look}");
             let mut state = (DIFF_BAR_SURFACES[fixture].open)(&long_bar_diff());
             state.background = background;
-            let mut terminal = Terminal::new(TestBackend::new(124, ROWS)).unwrap();
+            let mut terminal = Terminal::new(TestBackend::new(120, ROWS)).unwrap();
             draw_state(&mut terminal, &mut state);
-            assert_eq!(state.layout.outer_tree_width, 49, "{case}: launch 124 cols");
-            assert_eq!(state.tree_cols, Some(49), "{case}: the launch paint");
-            for cols in 125..=134 {
+            assert_eq!(state.layout.outer_tree_width, 48, "{case}: launch 120 cols");
+            // `>` at 120 columns adds 6: 54 of 120, 45%.
+            state.dispatch(Action::ResizeTree(1));
+            for (cols, want) in [(121, 54), (122, 55), (123, 55), (124, 56), (140, 63)] {
                 assert_eq!(
                     resize_and_draw(&mut terminal, &mut state, cols),
-                    49,
+                    want,
                     "{case}: {cols} cols"
                 );
+            }
+            assert_eq!(
+                resize_and_draw(&mut terminal, &mut state, MIN_TERM_COLS),
+                21,
+                "{case}: 45% of the narrowest terminal"
+            );
+            // 60% at 140 columns; the narrowest terminal clamps it.
+            assert_eq!(resize_and_draw(&mut terminal, &mut state, 140), 63);
+            for _ in 0..3 {
+                state.dispatch(Action::ResizeTree(1));
             }
             assert_eq!(
                 resize_and_draw(&mut terminal, &mut state, MIN_TERM_COLS),
@@ -2002,58 +2022,135 @@ fn stepwise_terminal_resize_keeps_the_launch_tree_columns_on_every_surface() {
             );
             // A divider press released in place and a `>` the clamp
             // refuses do not change the painted width, so they keep the
-            // remembered columns.
+            // share.
+            let share = state.tree_share;
             let (x, y) = (state.layout.outer_tree_width - 1, state.layout.right_y + 2);
             state.dispatch(Action::Click { col: x, row: y });
             assert_eq!(state.drag, SplitDrag::Pane, "{case}: a divider press");
             state.dispatch(Action::Release);
             state.dispatch(Action::ResizeTree(1));
-            draw_state(&mut terminal, &mut state);
+            assert_eq!(state.tree_share, share, "{case}: the same share");
             assert_eq!(
-                state.layout.outer_tree_width, narrowest_widest,
-                "{case}: still the widest tree"
-            );
-            assert_eq!(state.tree_cols, Some(49), "{case}: remembered");
-            assert_eq!(
-                resize_and_draw(&mut terminal, &mut state, 134),
-                49,
-                "{case}: back to 134 cols"
+                resize_and_draw(&mut terminal, &mut state, 140),
+                84,
+                "{case}: back to 140 cols"
             );
         }
     }
 }
 
-/// The first pane paint fixes the launch tree width on every divider
-/// surface: 40% of the terminal, capped at 80 columns, so a launch at
-/// 300 columns paints an 80-column tree and a wider repaint keeps it.
-/// A frame too small for the panes paints none and fixes nothing.
+/// The default share stops at 80 columns at every terminal width, on every
+/// divider surface; a share the operator set has no cap.
 #[test]
-fn the_first_pane_paint_fixes_the_capped_launch_tree_width() {
+fn only_the_default_tree_share_is_capped() {
     const ROWS: u16 = 30;
     for (id, fixture) in RESIZE_EDGE_SURFACES {
         let mut state = (DIFF_BAR_SURFACES[fixture].open)(&long_bar_diff());
-        let mut terminal = Terminal::new(TestBackend::new(MIN_TERM_COLS - 1, ROWS)).unwrap();
-        draw_state(&mut terminal, &mut state);
-        assert!(state.too_small, "{id}: the resize notice");
-        assert_eq!(state.tree_cols, None, "{id}: no pane paint");
+        let mut terminal = Terminal::new(TestBackend::new(300, ROWS)).unwrap();
+        let mut width_at = |state: &mut AppState, cols| {
+            state.dispatch(Action::Resize { cols, rows: ROWS });
+            terminal.backend_mut().resize(cols, ROWS);
+            draw_state(&mut terminal, state);
+            state.layout.outer_tree_width
+        };
+        assert_eq!(width_at(&mut state, 300), 80, "{id}: 300 cols");
+        assert_eq!(width_at(&mut state, 400), 80, "{id}: 400 cols");
+        assert_eq!(width_at(&mut state, 180), 72, "{id}: 180 cols");
+        assert_eq!(state.tree_share, None, "{id}: a resize sets no share");
+        width_at(&mut state, 400);
+        state.dispatch(Action::ResizeTree(1));
+        assert_eq!(width_at(&mut state, 400), 100, "{id}: `>` at 400 cols");
+        assert_eq!(width_at(&mut state, 800), 200, "{id}: no cap at 800 cols");
+    }
+}
 
-        state.dispatch(Action::Resize {
-            cols: 300,
-            rows: ROWS,
-        });
-        terminal.backend_mut().resize(300, ROWS);
-        draw_state(&mut terminal, &mut state);
-        assert_eq!(state.layout.outer_tree_width, 80, "{id}: 300 cols");
-        assert_eq!(state.tree_cols, Some(80), "{id}: fixed at launch");
+/// `|` shows the focused pane alone at the full width on every divider
+/// surface, in both looks; moving the focus shows the other pane, no press
+/// reaches the hidden pane or a divider, and `|` again brings the split back
+/// at its share.
+#[test]
+fn full_width_shows_only_the_focused_pane_on_every_surface() {
+    const COLS: u16 = 160;
+    let title_row = |terminal: &Terminal<TestBackend>| -> String {
+        let buf = terminal.backend().buffer();
+        (0..COLS).map(|x| buf[(x, 1)].symbol()).collect()
+    };
+    for (id, fixture) in RESIZE_EDGE_SURFACES {
+        for (look, background) in PANE_LOOKS {
+            let case = format!("{id} {look}");
+            let mut state = (DIFF_BAR_SURFACES[fixture].open)(&long_bar_diff());
+            state.background = background;
+            state.focus = FocusPane::Left;
+            let mut terminal = Terminal::new(TestBackend::new(COLS, 30)).unwrap();
+            draw_state(&mut terminal, &mut state);
+            let split = title_row(&terminal);
+            let tree_width = state.layout.outer_tree_width;
+            assert!(split.contains("diff"), "{case}: {split}");
 
-        state.dispatch(Action::Resize {
-            cols: 400,
-            rows: ROWS,
-        });
-        terminal.backend_mut().resize(400, ROWS);
-        draw_state(&mut terminal, &mut state);
-        assert_eq!(state.layout.outer_tree_width, 80, "{id}: 400 cols");
-        assert_eq!(state.tree_cols, Some(80), "{id}: still 80");
+            state.dispatch(Action::ToggleFullWidthPane);
+            draw_state(&mut terminal, &mut state);
+            let left = title_row(&terminal);
+            assert!(!left.contains("diff"), "{case}: tree alone: {left}");
+            let y = state.layout.right_y + 2;
+            for col in 0..COLS {
+                state.pointer = Some((col, y));
+                assert_ne!(
+                    state.hovered_resize_edge(),
+                    Some(ResizeEdge::Pane),
+                    "{case}: no divider at {col}"
+                );
+            }
+            state.pointer = None;
+            for col in [0, tree_width - 1, tree_width, COLS - 2] {
+                state.dispatch(Action::Click { col, row: y });
+                assert_ne!(state.drag, SplitDrag::Pane, "{case}: press at {col}");
+                state.dispatch(Action::Release);
+                assert_eq!(state.focus, FocusPane::Left, "{case}: press at {col}");
+            }
+
+            state.dispatch(Action::FocusRight);
+            draw_state(&mut terminal, &mut state);
+            let right = title_row(&terminal);
+            assert!(right.contains("diff"), "{case}: diff alone: {right}");
+            assert!(
+                right.find("diff").is_some_and(|at| at < 4),
+                "{case}: the diff starts at the left edge: {right}"
+            );
+            for col in [0, 1, tree_width] {
+                state.dispatch(Action::Click { col, row: y });
+                assert_ne!(state.drag, SplitDrag::Pane, "{case}: press at {col}");
+                state.dispatch(Action::Release);
+                assert_eq!(state.focus, FocusPane::Right, "{case}: press at {col}");
+            }
+
+            state.dispatch(Action::FocusLeft);
+            draw_state(&mut terminal, &mut state);
+            assert_eq!(title_row(&terminal), left, "{case}: the tree again");
+            state.dispatch(Action::ToggleFullWidthPane);
+            draw_state(&mut terminal, &mut state);
+            assert_eq!(title_row(&terminal), split, "{case}: the same split");
+            assert_eq!(state.layout.outer_tree_width, tree_width, "{case}");
+            assert_eq!(state.tree_share, None, "{case}: the share is untouched");
+        }
+    }
+}
+
+/// The status row names the state on the tabs with a split, and only there.
+#[test]
+fn full_width_pill_shows_while_one_pane_shows() {
+    for (id, fixture) in RESIZE_EDGE_SURFACES {
+        let mut state = (DIFF_BAR_SURFACES[fixture].open)(&long_bar_diff());
+        let pill = |state: &AppState| {
+            crate::tui::chrome::status_line(state, 160)
+                .spans
+                .iter()
+                .any(|span| span.content.contains("full width"))
+        };
+        assert!(!pill(&state), "{id}");
+        state.dispatch(Action::ToggleFullWidthPane);
+        assert!(pill(&state), "{id}");
+        state.open_prs_tab();
+        assert!(!pill(&state), "{id}: the PRs tab has its own panes");
     }
 }
 
@@ -2198,7 +2295,7 @@ fn explorer_flat_divider_pad_press_released_in_place_clicks_the_tree_row() {
         .find(|&y| find_cell_col(&buf, y, "README.md").is_some_and(|x| x < tree.right()))
         .expect("a README.md row");
     let x = state.layout.outer_tree_width - 1;
-    let tree_cols = state.tree_cols;
+    let share = state.tree_share;
     assert_eq!(
         state.dispatch(Action::Click { col: x, row: y }),
         Effect::None
@@ -2210,7 +2307,7 @@ fn explorer_flat_divider_pad_press_released_in_place_clicks_the_tree_row() {
         "the release clicks the row: {released:?}"
     );
     assert_eq!(state.drag, SplitDrag::None);
-    assert_eq!(state.tree_cols, tree_cols, "a click never resizes");
+    assert_eq!(state.tree_share, share, "a click never resizes");
     assert_eq!(state.focus, FocusPane::Left);
 }
 
@@ -2773,10 +2870,10 @@ fn list_pan_left_stale_by_a_wider_pane_drops_to_the_clamp_and_keeps_no_bar_row()
             assert!(list_pan(&state, surface) > 0, "{case}: panned");
             assert!(list_hbar(&state, hbar_id).y.is_some(), "{case}: bar shows");
 
-            // The tree keeps its columns through a resize: widen it too
-            // (160 columns, 40% of 400), as `>` or a drag does.
+            // The default share stops at 80 columns: widen the tree to 160
+            // (40% of 400), as `>` or a drag does.
             let mut wide = Terminal::new(TestBackend::new(400, 30)).unwrap();
-            state.tree_cols = Some(160);
+            state.set_tree_width(400, 160);
             draw_state(&mut wide, &mut state);
             assert_eq!(list_pan(&state, surface), 0, "{case}: clamped to 0");
             assert_eq!(list_hbar(&state, hbar_id).y, None, "{case}: no bar");
@@ -5464,6 +5561,8 @@ fn graph_cursor_stays_in_the_list_when_the_meta_wraps_without_a_key() {
         let before = cursor_in_list(&wide, &state);
         assert_eq!(before.meta_rows, 1, "{look}: one meta row at 200 columns");
         let mut narrow = Terminal::new(TestBackend::new(124, 24)).unwrap();
+        // The tree still 80 columns wide, so the graph pane gets 44.
+        state.set_tree_width(124, 80);
         let paints = workspace_status_graph::paint_calls();
         draw_state(&mut narrow, &mut state);
         assert_eq!(
@@ -6056,7 +6155,7 @@ fn commit_footer_rows_match_on_every_registry_surface() {
             }
             state.background = background;
             let mut terminal = Terminal::new(TestBackend::new(120, 28)).unwrap();
-            state.tree_cols = Some(60);
+            state.set_tree_width(120, 60);
             terminal.draw(|frame| draw(frame, &mut state)).unwrap();
             let FooterBox {
                 y,
@@ -6208,7 +6307,7 @@ fn commit_footer_meta_wraps_on_every_registry_surface() {
                     }
                 }
             }
-            state.tree_cols = Some(50);
+            state.set_tree_width(100, 50);
             let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
             draw_state(&mut terminal, &mut state);
             let FooterBox {
@@ -6739,7 +6838,7 @@ fn blame_opened_compare_commit_footer_reads_the_tab_commit_off_the_graph() {
             let case = format!("{graph} {look}");
             let mut state = open(graph);
             state.background = background;
-            state.tree_cols = Some(60);
+            state.set_tree_width(120, 60);
             let mut terminal = Terminal::new(TestBackend::new(120, 28)).unwrap();
             draw_state(&mut terminal, &mut state);
             let FooterBox {
@@ -6947,7 +7046,7 @@ fn compare_commit_footer_paints_a_head_tab_commit_like_the_graph_row() {
     for (look, background) in PANE_LOOKS {
         let mut state = two_pane_graph_state();
         state.background = background;
-        state.tree_cols = Some(60);
+        state.set_tree_width(120, 60);
         let row = state
             .snapshot
             .repos
@@ -11358,7 +11457,8 @@ fn paint_mode_pad_clicks_select_the_row_and_boundary_pads_drag_the_split() {
     }
 
     // Press + drag on a boundary pad still resizes.
-    let tree_cols = state.tree_cols.expect("the paint fixed the tree width");
+    let cols = state.layout.term_cols;
+    let before = state.tree_width_cols(cols);
     state.dispatch(Action::Click {
         col: right.x,
         row: first,
@@ -11369,7 +11469,7 @@ fn paint_mode_pad_clicks_select_the_row_and_boundary_pads_drag_the_split() {
     });
     state.dispatch(Action::Release);
     assert!(
-        state.tree_cols.expect("a tree width") > tree_cols,
+        state.tree_width_cols(cols) > before,
         "the drag resized the panes"
     );
 }
@@ -13989,10 +14089,9 @@ fn narrow_tree_omits_sparkline() {
     let id = app_repo_row_id(&state);
     assert!(tree_row_text(&wide, &state, &id).contains('█'));
 
-    // The tree keeps its columns through a resize: narrow it as `<` does
-    // (32 columns, 40% of the 80-column terminal).
+    // 32 columns, 40% of the 80-column terminal.
     let mut narrow = Terminal::new(TestBackend::new(80, 16)).unwrap();
-    state.tree_cols = Some(32);
+    state.set_tree_width(80, 32);
     draw_state(&mut narrow, &mut state);
     assert!(
         usize::from(state.layout.tree_width) < SPARK_MIN_TREE_COLS,
@@ -17024,11 +17123,10 @@ fn tree_rows_paint_the_same_icons_marks_flash_and_popovers_on_every_registry_tre
 
             // Panned on a narrow terminal, each hit is still its glyph:
             // the devicon pans out with the label's first column, and
-            // the right-aligned marks keep their cells. The tree keeps
-            // its columns through a resize, so narrow it to its minimum
-            // too (as `<` does).
+            // the right-aligned marks keep their cells. The tree is at
+            // its minimum width.
             let mut narrow = Terminal::new(TestBackend::new(48, 20)).unwrap();
-            state.tree_cols = Some(MIN_PANE_COLS);
+            state.set_tree_width(48, MIN_PANE_COLS);
             (surface.focus)(&mut state, "README.md");
             draw_state(&mut narrow, &mut state);
             let badge = target_hit(&state, "README.md", IconKind::StatusModified);
@@ -18660,7 +18758,7 @@ fn workspace_row_paints_the_pr_total_after_the_change_summary() {
         .collect();
     for (cols, want) in [(160, "3 PRs · 2 need you"), (100, "2 need you")] {
         let mut state = pr_state(&rows, true);
-        state.tree_cols = Some(cols / 2);
+        state.set_tree_width(cols, cols / 2);
         for (name, pr, number) in prs {
             let url = format!("https://github.com/octo/demo/pull/{number}");
             set_pr(
@@ -18738,7 +18836,7 @@ fn narrow_tree_keeps_need_you_beside_a_long_workspace_name() {
             PrLookup::Found(PullRequest::fixture(number, &url, pr)),
         );
     }
-    state.tree_cols = Some(47);
+    state.set_tree_width(100, 47);
     let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
     terminal.draw(|frame| draw(frame, &mut state)).unwrap();
     assert_eq!(state.layout.tree_width, 45);
@@ -21558,7 +21656,7 @@ fn hover_popover_over_the_pane_divider_clears_its_highlight() {
         state.background = background;
         // The narrowest tree pane: the badge's popover hangs across
         // the divider.
-        state.tree_cols = Some(0);
+        state.set_tree_width(120, 0);
         let mut terminal = pr_terminal();
         terminal.draw(|frame| draw(frame, &mut state)).unwrap();
         let badge = state.layout.pr_badge_hits()[0].clone();
@@ -22209,7 +22307,7 @@ fn graph_header_chip_paints_the_stack_position_in_every_look() {
             let mut state = chip_state(PR_REMOTE, stack.members[1].clone(), true);
             set_stacked_pr(&mut state, "app", PR_REMOTE, &stack);
             show_graph_at(&mut state, depth_1, background);
-            state.tree_cols = Some(if depth_1 { 96 } else { 48 });
+            state.set_tree_width(160, if depth_1 { 96 } else { 48 });
             let mut terminal = Terminal::new(TestBackend::new(160, 24)).unwrap();
             terminal.draw(|frame| draw(frame, &mut state)).unwrap();
             let (x0, width) = graph_pane_cols(&state, depth_1);
@@ -22280,12 +22378,13 @@ fn graph_header_chip_paints_flush_right_and_links_its_ref_in_every_look() {
                     );
                 }
                 // The graph pane is the left pane at depth 1.
-                state.tree_cols = Some(match (depth_1, wide) {
+                let tree_width = match (depth_1, wide) {
                     (false, true) => 48,
                     (false, false) => 124,
                     (true, true) => 96,
                     (true, false) => 35,
-                });
+                };
+                state.set_tree_width(160, tree_width);
                 let mut terminal = Terminal::new(TestBackend::new(160, 24)).unwrap();
                 terminal.draw(|frame| draw(frame, &mut state)).unwrap();
                 let (x0, width) = if depth_1 {

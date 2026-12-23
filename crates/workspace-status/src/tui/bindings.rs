@@ -229,6 +229,8 @@ pub const INLINE_OR_SPLIT: KeyBinding = bind("i", Action::ToggleDiffMode);
 pub const NARROW_TREE: KeyBinding = bind("<", Action::ResizeTree(-1));
 /// `>`: widen the tree pane.
 pub const WIDEN_TREE: KeyBinding = bind(">", Action::ResizeTree(1));
+/// `|`: the focused pane at full width, or the split again.
+pub const FULL_WIDTH_PANE: KeyBinding = bind("|", Action::ToggleFullWidthPane);
 /// `\`: wrap or unwrap the diff.
 pub const WRAP_DIFF: KeyBinding = bind("\\", Action::ToggleDiffWrap);
 /// `w`: ignore or show whitespace changes in the diff.
@@ -318,6 +320,7 @@ pub const NORMAL_KEYS: &[KeyBinding] = &[
     INLINE_OR_SPLIT,
     NARROW_TREE,
     WIDEN_TREE,
+    FULL_WIDTH_PANE,
     WRAP_DIFF,
     IGNORE_WHITESPACE,
     EXPAND_COMMIT_MESSAGE,
@@ -1021,6 +1024,13 @@ mod tests {
                 Scope::NoHighlight,
                 Some((Normal, key(Char('>')))),
                 Action::ResizeTree(1),
+            ),
+            (
+                "Full-width pane",
+                "|",
+                Scope::NoHighlight,
+                Some((Normal, key(Char('|')))),
+                Action::ToggleFullWidthPane,
             ),
             (
                 "Ignore / show whitespace",
