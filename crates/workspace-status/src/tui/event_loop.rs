@@ -504,7 +504,7 @@ pub async fn run(
     LoopExit { result, unsaved }
 }
 
-/// Longest time quit waits for the viewed and comment saves
+/// Longest time quit waits for the store saves
 /// ([`flush_store_saves`]). A save is a lock, a read, and a small write;
 /// this only bounds a lock another process holds for ever.
 const STORE_FLUSH_GRACE: Duration = Duration::from_secs(2);
@@ -670,7 +670,8 @@ async fn next_watch_message(watch: &mut Option<WatchMessages>) -> WatchMessage {
     }
 }
 
-/// Finish the viewed and comment saves at quit, within `grace`.
+/// Finish the store saves (viewed marks, comments, the tree's share) at
+/// quit, within `grace`.
 ///
 /// The loop no longer spawns jobs, and the runtime shutdown that follows
 /// waits only a short grace for running workers, so a save asked for just
@@ -1484,6 +1485,7 @@ mod tests {
         use crate::tui::comments::{load_comment_store, CommentKey};
         use crate::tui::store_save::UnsavedReason;
         use crate::tui::tree::NodeKind;
+        use crate::tui::ui_state_store::load_tree_share;
         use crate::tui::viewed::workspace_store_id;
         use crossterm::event::{KeyCode, KeyEvent};
         use std::path::PathBuf;
@@ -1583,6 +1585,33 @@ mod tests {
             assert_eq!(unsaved, Vec::new());
             assert_eq!(stored_bodies(&state), vec!["before-quit".to_string()]);
             assert_eq!(state.status, "comment saved");
+            let _ = std::fs::remove_dir_all(root);
+        }
+
+        /// `>` and then `q` in the same input batch: quit saves the share
+        /// the loop never got to.
+        #[test]
+        fn quit_saves_a_tree_share_whose_save_never_started() {
+            let (root, mut state, opts) = workspace("ws-quit-flush-share");
+            state.ui_store_path = root.join("state/ui-state.json");
+            state.layout.term_cols = 200;
+            let mut interp = Interpreter::with_fetch_cap(4);
+            let effect = state.dispatch(Action::ResizeTree(1));
+            interp.schedule(&mut state, &opts, effect, &Action::ResizeTree(1));
+            assert!(!state.ui_store_path.exists(), "the save waits for a worker");
+            let mut join = JobJoinSet::new();
+            let unsaved = runtime().block_on(flush_store_saves(
+                &mut interp,
+                &mut state,
+                &opts,
+                &mut join,
+                Duration::from_secs(10),
+            ));
+            assert_eq!(unsaved, Vec::new());
+            assert_eq!(
+                load_tree_share(&state.ui_store_path, &workspace_store_id(&state.cwd)),
+                Some(0.45)
+            );
             let _ = std::fs::remove_dir_all(root);
         }
 

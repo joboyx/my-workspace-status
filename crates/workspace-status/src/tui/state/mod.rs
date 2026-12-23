@@ -1010,10 +1010,11 @@ struct FileSearchMemo {
 /// Interactive session state. Dispatch runs no git: that work is the
 /// returned [`Effect`].
 ///
-/// Status results and the viewed / comment stores do no file I/O here
-/// either: the facts of dirty worktree files come in with each status
-/// result ([`Self::set_file_facts`]), and a store change only asks for a
-/// save that runs on a worker ([`Self::begin_store_save`]). Small file I/O
+/// Status results, the viewed / comment stores, and the tree's share do no
+/// file I/O here either: the facts of dirty worktree files come in with each
+/// status result ([`Self::set_file_facts`]), and a change to a store or the
+/// share only asks for a save that runs on a worker
+/// ([`Self::begin_store_save`]). Small file I/O
 /// left on the loop thread: the UI-state file writes (theme, sparkline,
 /// commit-message rows), the background-fetch record read on a watch
 /// tick, and the one `stat` of the open Explorer file.
@@ -1223,9 +1224,10 @@ pub struct AppState {
     /// ([`super::split::pane_widths`]). Read it through
     /// [`Self::tree_width_cols`].
     pub tree_share: Option<f64>,
-    /// [`Self::tree_share`] as the UI-state store last loaded or saved it,
-    /// so an unchanged share is never written.
-    stored_tree_share: Option<f64>,
+    /// Save state of [`Self::tree_share`]: the share as last loaded or
+    /// saved, so an unchanged share is never written, and the save asked
+    /// for or running.
+    tree_share_sync: StoreSync<(), f64>,
     /// The focused pane has the full width and the other one is hidden
     /// (`|`). Session-only. The PRs tab ignores it. Read it through
     /// [`Self::full_width_pane`].
@@ -1564,7 +1566,7 @@ impl AppState {
             tree_ghosts: Vec::new(),
             commit_file_ghosts: Vec::new(),
             tree_share: None,
-            stored_tree_share: None,
+            tree_share_sync: StoreSync::new(&BTreeMap::new()),
             pane_full_width: false,
             diff_split_fraction: DIFF_SPLIT_FRACTION,
             diff_mode: DiffMode::SideBySide,
@@ -2772,6 +2774,7 @@ impl AppState {
         if self.in_commit_drill() {
             return self.toggle_commit_tree_mode();
         }
+        self.show_at_full_width(SearchPane::Tree);
         let previous_id = self.focused_row().map(|row| row.id.clone());
         self.tree_mode = !self.tree_mode;
         self.rebuild_tree_with_default_folds();
@@ -2785,6 +2788,7 @@ impl AppState {
     }
 
     fn toggle_commit_tree_mode(&mut self) -> Effect {
+        self.show_at_full_width(SearchPane::CommitFiles);
         let path = self.focused_commit_file_row().map(|row| row.path);
         self.commit_tree_mode = !self.commit_tree_mode;
         self.commit_file_folds.clear();
@@ -3999,7 +4003,7 @@ impl AppState {
 
     /// Mouse release: ends any drag; a flat divider press still pending
     /// ([`Self::pad_press`], with the pane drag it armed) clicks the row
-    /// under it. A pane divider drag saves the tree share
+    /// under it. A pane divider drag asks for a save of the tree share
     /// ([`Self::save_tree_share_if_changed`]) and a commit-message rule drag
     /// its rows ([`Self::finish_commit_msg_drag`]). Then
     /// [`Self::release_mouse`].
@@ -5173,6 +5177,7 @@ impl AppState {
         let Some(id) = self.displayed_diff_id() else {
             return Effect::None;
         };
+        self.show_at_full_width(SearchPane::Diff);
         if !self.full_context.remove(&id) {
             self.full_context.insert(id);
         }
@@ -5828,17 +5833,20 @@ impl AppState {
         match kind {
             StoreKind::Viewed => self.viewed_sync.ready(),
             StoreKind::Comments => self.comment_sync.ready(),
+            StoreKind::TreeShare => self.tree_share_sync.ready(),
         }
     }
 
     /// A save of some store runs on a worker.
     pub(crate) fn store_save_in_flight(&self) -> bool {
-        self.viewed_sync.in_flight() || self.comment_sync.in_flight()
+        self.viewed_sync.in_flight()
+            || self.comment_sync.in_flight()
+            || self.tree_share_sync.in_flight()
     }
 
     /// A save of some store is asked for or runs.
     pub(crate) fn store_saves_pending(&self) -> bool {
-        self.viewed_sync.pending() || self.comment_sync.pending()
+        self.viewed_sync.pending() || self.comment_sync.pending() || self.tree_share_sync.pending()
     }
 
     /// Ask again for the save of store `kind` whose last save failed, when
@@ -5849,6 +5857,7 @@ impl AppState {
         match kind {
             StoreKind::Viewed => self.viewed_sync.retry_failed(),
             StoreKind::Comments => self.comment_sync.retry_failed(),
+            StoreKind::TreeShare => self.tree_share_sync.retry_failed(),
         }
     }
 
@@ -5864,6 +5873,10 @@ impl AppState {
                     StoreKind::Comments => {
                         (self.comment_sync.pending(), self.comment_sync.failed())
                     }
+                    StoreKind::TreeShare => (
+                        self.tree_share_sync.pending(),
+                        self.tree_share_sync.failed(),
+                    ),
                 };
                 let reason = match (timed_out, failed) {
                     (Some(grace), _) if pending => UnsavedReason::TimedOut(grace),
@@ -5900,6 +5913,14 @@ impl AppState {
                     cwd,
                 })
             }
+            StoreKind::TreeShare => {
+                let (_, store) = self.tree_share_sync.begin(&self.tree_share_store())?;
+                Some(StoreSaveJob::TreeShare {
+                    store,
+                    path: self.ui_store_path.clone(),
+                    cwd,
+                })
+            }
         }
     }
 
@@ -5919,6 +5940,12 @@ impl AppState {
                 landed
             }
             StoreSaved::Comments(result) => self.comment_sync.land(&mut self.comment_store, result),
+            // The share on screen stays: a press while the save ran has
+            // already asked for the next one.
+            StoreSaved::TreeShare(result) => {
+                let mut store = self.tree_share_store();
+                self.tree_share_sync.land(&mut store, result)
+            }
         };
         match landed {
             Ok(Some(ack)) => self.status = StatusMessage::ok(ack),
@@ -6875,6 +6902,7 @@ impl AppState {
     }
 
     fn apply_graph_branch_focus(&mut self, repo: String, names: Vec<String>) -> Effect {
+        self.show_at_full_width(SearchPane::Graph);
         self.graph_identity = None;
         self.graph_cursor = 0;
         self.graph_scroll = 0;

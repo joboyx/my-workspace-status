@@ -10,6 +10,7 @@
 //! The query state and the tree rebuild live in [`super::focus_query`].
 
 use super::super::action::{Action, Effect};
+use super::super::search::SearchPane;
 use super::super::status::StatusMessage;
 use super::super::tree::{NodeKind, VisibleRow};
 use super::super::tree_focus::{feature_token, repo_preset};
@@ -60,6 +61,8 @@ impl AppState {
             }
             Action::FocusPromptOpen => {
                 self.cancel_mouse_drag();
+                // The drafts preview in the tree.
+                self.show_at_full_width(SearchPane::Tree);
                 let query = self
                     .focus_query()
                     .map(|focus| focus.query().to_string())

@@ -18,10 +18,12 @@ fn one_pane(screen: &str, title: &str) -> bool {
 
 /// `|` gives the focused pane the full width, and the shown pane follows
 /// the focus: Tab shows the diff, Esc shows the tree. A second `|` brings
-/// the split back where it was, and `>` ends a full-width pane too.
+/// the split back where it was, and `>` ends a full-width pane too. `n` of a
+/// tree search shows the tree from a full-width diff.
 ///
 /// Fail if `|` does nothing, if a focus change leaves the hidden pane
-/// focused, or if the split comes back at another width.
+/// focused, if the split comes back at another width, or if `n` moves the
+/// cursor of a hidden tree.
 #[test]
 fn pty_full_width_pane_follows_the_focus() {
     let (_root, workspace) = daily_workspace();
@@ -50,4 +52,13 @@ fn pty_full_width_pane_follows_the_focus() {
         "`>` ends full width and widens the tree by 5%",
         WAIT,
     );
+
+    // `n` steps the tree search, so the tree shows, not the diff it leaves.
+    tui.search("readme");
+    tui.key('|');
+    tui.wait_pred(|s| one_pane(s, "tree"), "the searched tree alone", WAIT);
+    tui.key('\t');
+    tui.wait_pred(|s| one_pane(s, "diff"), "Tab shows the diff", WAIT);
+    tui.key('n');
+    tui.wait_pred(|s| one_pane(s, "tree"), "`n` shows the tree", WAIT);
 }

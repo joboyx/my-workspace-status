@@ -2596,6 +2596,30 @@ fn tree_to_flat_from_a_folder_loads_the_landed_file() {
     }
 }
 
+/// With the diff of a drill or a compare tab at full width, a key that
+/// changes the hidden file list moves the focus to the list. A tree focus
+/// or `.` changes the parked Workspace tree, which neither pane shows.
+#[test]
+fn commit_list_keys_from_a_full_width_diff_show_the_list() {
+    for fixture in [summary_drill_app, summary_compare_app] {
+        for (action, want) in [
+            (Action::SearchNext, FocusPane::Left),
+            (Action::ToggleTreeMode, FocusPane::Left),
+            (Action::ToggleShowHidden, FocusPane::Right),
+        ] {
+            let mut app = fixture();
+            app.dispatch(Action::SearchStart);
+            app.dispatch(Action::SearchChar('a'));
+            app.dispatch(Action::SearchSubmit);
+            assert_eq!(app.search_target, SearchPane::CommitFiles);
+            app.dispatch(Action::FocusRight);
+            app.dispatch(Action::ToggleFullWidthPane);
+            app.dispatch(action.clone());
+            assert_eq!(app.full_width_pane(), Some(want), "{action:?}");
+        }
+    }
+}
+
 #[test]
 fn compare_range_reload_keeps_a_focused_folder() {
     let mut app = summary_compare_app();

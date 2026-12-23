@@ -1265,10 +1265,6 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
-    /// A `showHidden` that is not an object, or an entry that is not a
-    /// bool, loads as not saved; the other keys still load, the file is
-    /// not foreign, a save of another key keeps the bad value as is, a save
-    /// of `true` replaces it, and an off leaves a non-object as is.
     #[test]
     fn tree_share_is_saved_per_workspace_root_and_keeps_the_other_keys() {
         let (dir, path) = temp_store();
@@ -1320,6 +1316,10 @@ mod tests {
         fs::remove_dir_all(dir).ok();
     }
 
+    /// A `showHidden` that is not an object, or an entry that is not a
+    /// bool, loads as not saved; the other keys still load, the file is
+    /// not foreign, a save of another key keeps the bad value as is, a save
+    /// of `true` replaces it, and an off leaves a non-object as is.
     #[test]
     fn bad_show_hidden_is_unset_and_the_rest_still_loads() {
         let (dir, path) = temp_store();

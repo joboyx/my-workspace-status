@@ -7524,6 +7524,7 @@ mod store_io_off_loop {
     use crate::tui::file_facts::{FileFacts, RepoFileFacts};
     use crate::tui::store_save::StoreKind;
     use crate::tui::tree::NodeKind;
+    use crate::tui::ui_state_store::load_tree_share;
     use crate::tui::viewed::{load_viewed_store, viewed_identity, workspace_store_id};
 
     const README_ROW: &str = "file:app:README.md";
@@ -7689,6 +7690,53 @@ mod store_io_off_loop {
             on_disk(&state).is_empty(),
             "the next save clears it on disk"
         );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// `<` / `>` ask for a save and a worker runs it. Presses made while
+    /// it runs wait as one save, and the last share wins.
+    #[test]
+    fn quick_tree_resizes_save_off_the_loop_and_store_the_last_share() {
+        let root = unique_dir("ws-save-share");
+        let mut state = dirty_readme_state(&root);
+        state.ui_store_path = root.join("state/ui-state.json");
+        state.layout.term_cols = 200;
+        let mut interp = Interpreter::with_cap(4);
+        let press = |interp: &mut Interpreter, state: &mut AppState, steps: i32| {
+            let effect = state.dispatch(Action::ResizeTree(steps));
+            schedule_effect(interp, state, effect, &Action::ResizeTree(steps));
+        };
+        let on_disk = |state: &AppState| {
+            load_tree_share(&state.ui_store_path, &workspace_store_id(&state.cwd))
+        };
+
+        press(&mut interp, &mut state, 1);
+        assert!(
+            !state.ui_store_path.exists(),
+            "dispatch must not write the store on the loop thread"
+        );
+        let mut first = capture_jobs(&mut interp, &mut state);
+        assert_eq!(first.len(), 1, "one save job");
+        for _ in 0..3 {
+            press(&mut interp, &mut state, 1);
+        }
+        assert!(
+            capture_jobs(&mut interp, &mut state).is_empty(),
+            "the presses wait for the running save"
+        );
+        let (id, work) = first.pop().unwrap();
+        let outcome = work();
+        apply_id(&mut interp, &mut state, id, outcome);
+        assert_eq!(on_disk(&state), Some(0.45), "the first press");
+
+        let mut second = capture_jobs(&mut interp, &mut state);
+        assert_eq!(second.len(), 1, "one save for the three presses");
+        let (id, work) = second.pop().unwrap();
+        let outcome = work();
+        apply_id(&mut interp, &mut state, id, outcome);
+        assert_eq!(on_disk(&state), Some(0.6), "the last press");
+        assert_eq!(state.tree_share, Some(0.6));
+        assert!(!state.store_saves_pending());
         let _ = fs::remove_dir_all(root);
     }
 

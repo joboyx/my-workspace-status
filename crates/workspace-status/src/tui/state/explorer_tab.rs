@@ -559,6 +559,7 @@ impl AppState {
         let Some(marked) = self.toggle_viewed_for(&checkout, &change.path) else {
             return Effect::None;
         };
+        self.show_at_full_width(SearchPane::File);
         // The save runs on a worker: a failure replaces this line when it
         // lands.
         self.status = StatusMessage::info(if marked {
@@ -585,6 +586,7 @@ impl AppState {
         else {
             return Effect::None;
         };
+        self.show_at_full_width(SearchPane::File);
         self.status = StatusMessage::progress(format!("opening diff {path}…"));
         Effect::ExternalDiff {
             repo,
@@ -1574,6 +1576,7 @@ impl AppState {
         let len = tab.files.len() as isize;
         let current = tab.active_file.unwrap_or(0) as isize;
         let next = (current + delta).rem_euclid(len) as usize;
+        self.show_at_full_width(SearchPane::File);
         let before = self.explorer_park_inner(tab_id);
         if let Some(tab) = self.tabs.get_explorer_id_mut(tab_id) {
             tab.active_file = Some(next);
@@ -1592,6 +1595,8 @@ impl AppState {
         let tab_id = tab.id;
         let before = Some(tab.files.remove(index).gen);
         tab.active_file = (!tab.files.is_empty()).then(|| index.saturating_sub(1));
+        self.show_at_full_width(SearchPane::File);
+        // Puts the focus back on the tree when no file is left.
         self.explorer_load_inner(tab_id, before);
         Some(self.explorer_reveal_and_check(tab_id, before))
     }

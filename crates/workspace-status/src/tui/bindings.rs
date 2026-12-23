@@ -1026,7 +1026,7 @@ mod tests {
                 Action::ResizeTree(1),
             ),
             (
-                "Full-width pane",
+                "Full width pane",
                 "|",
                 Scope::NoHighlight,
                 Some((Normal, key(Char('|')))),

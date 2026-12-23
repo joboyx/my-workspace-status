@@ -3,23 +3,29 @@
 //!
 //! [`AppState::tree_share`] is one share for the Workspace, compare, and
 //! Explorer tabs. `<`, `>`, and a divider drag set it; the key press and the
-//! drag's release save it for this workspace root to the UI-state store
-//! (`treeShare`), and [`AppState::restore_tree_share`] brings it back at
-//! launch. A terminal resize changes and saves nothing.
+//! drag's release ask for a save of it for this workspace root in the
+//! UI-state store (`treeShare`), which runs on a worker
+//! ([`super::super::store_save`]). [`AppState::restore_tree_share`] brings it
+//! back at launch. A terminal resize changes and saves nothing.
 //!
 //! At full width the shown pane is the focused one
 //! ([`AppState::full_width_pane`]), so whatever moves the focus also shows
-//! the pane it moved to, and no move key acts on a hidden pane.
+//! the pane it moved to. A key that changes the rows, the cursor, or the
+//! file of a pane without the focus (`n` of a search in the other pane,
+//! Ctrl-w on an Explorer file) calls [`AppState::show_at_full_width`] first,
+//! so what it changes shows. A display option (`i`, `w`) keeps the focus.
 
 use super::super::action::Effect;
+use super::super::search::SearchPane;
 use super::super::split::{
     default_tree_width, pane_widths, step_tree_width, tree_share_of_width, tree_width_from_col,
     tree_width_of_share,
 };
 use super::super::status::StatusMessage;
-use super::super::ui_state_store::{load_tree_share, save_tree_share};
+use super::super::store_save::{StoreSync, TreeShareStore};
+use super::super::ui_state_store::load_tree_share;
 use super::super::viewed::workspace_store_id;
-use super::{persist_failed_status, AppState, FocusPane};
+use super::{AppState, DrillView, FocusPane};
 
 impl AppState {
     /// Tree width in columns for a `term_cols`-wide terminal: the columns of
@@ -69,34 +75,35 @@ impl AppState {
         Effect::None
     }
 
-    /// Save the tree's share for this workspace root when it is not the one
-    /// the store holds. A failed save keeps the share for this session and
-    /// says so on the status line, like the hidden-repos toggle; the next
-    /// `<`, `>`, or drag tries again.
+    /// Ask for a save of the tree's share for this workspace root when it is
+    /// not the one the store holds. The save runs on a worker
+    /// ([`Self::begin_store_save`]) and takes the share of that moment, so
+    /// quick presses store the last one. A failed save keeps the share for
+    /// this session and says so on the status line; the next `<`, `>`, or
+    /// drag tries again, and so does quit.
     pub(super) fn save_tree_share_if_changed(&mut self) {
-        let Some(share) = self.tree_share else {
-            return;
-        };
-        if self.stored_tree_share == Some(share) {
-            return;
+        if self.tree_share_sync.differs(&self.tree_share_store()) {
+            self.tree_share_sync.want(None);
         }
-        let workspace_id = workspace_store_id(&self.cwd);
-        match save_tree_share(&self.ui_store_path, &workspace_id, share) {
-            Ok(()) => self.stored_tree_share = Some(share),
-            Err(err) => {
-                self.status = StatusMessage::error(persist_failed_status("tree width", err));
-            }
-        }
+    }
+
+    /// [`Self::tree_share`] as the one-entry store its save job takes. Empty
+    /// while the share is the default.
+    pub(super) fn tree_share_store(&self) -> TreeShareStore {
+        self.tree_share
+            .map(|share| ((), share))
+            .into_iter()
+            .collect()
     }
 
     /// Launch: start with the share this workspace root saved. No saved
     /// share, or a bad one, keeps the default width.
     pub(super) fn restore_tree_share(&mut self) {
         self.tree_share = load_tree_share(&self.ui_store_path, &workspace_store_id(&self.cwd));
-        self.stored_tree_share = self.tree_share;
+        self.tree_share_sync = StoreSync::new(&self.tree_share_store());
     }
 
-    /// `|` / palette Full-width pane: give the focused pane the full width,
+    /// `|` / palette Full width pane: give the focused pane the full width,
     /// or bring the split back at its share. A mouse drag ends, because the
     /// panes move under it.
     pub(super) fn toggle_full_width_pane(&mut self) -> Effect {
@@ -110,6 +117,45 @@ impl AppState {
     /// panes.
     pub(crate) fn full_width_pane(&self) -> Option<FocusPane> {
         (self.pane_full_width && !self.is_prs_tab()).then_some(self.focus)
+    }
+
+    /// At full width, move the focus to the pane that shows `content`, so a
+    /// key that acts on it never changes a hidden pane. Leaving the right
+    /// pane ends a `V` highlight, as Tab does. Nothing changes in the split,
+    /// or while neither pane shows `content`.
+    pub(super) fn show_at_full_width(&mut self, content: SearchPane) {
+        if self.full_width_pane().is_none() {
+            return;
+        }
+        let Some(pane) = self.pane_showing(content) else {
+            return;
+        };
+        if pane == FocusPane::Left {
+            self.clear_diff_visual();
+        }
+        self.focus = pane;
+    }
+
+    /// The pane that shows `content` on the active tab at the current drill
+    /// depth, or `None` when neither does.
+    fn pane_showing(&self, content: SearchPane) -> Option<FocusPane> {
+        let explorer = self.is_explorer_tab();
+        let workspace = !explorer && !self.is_compare_tab();
+        let (shown, pane) = match content {
+            SearchPane::Tree => (workspace && self.drill.is_graph(), FocusPane::Left),
+            SearchPane::Graph => match self.drill {
+                DrillView::Files { .. } => (workspace, FocusPane::Left),
+                _ => (workspace && !self.right_is_diff(), FocusPane::Right),
+            },
+            SearchPane::CommitFiles => (
+                !explorer && self.in_commit_drill(),
+                self.commit_files_pane(),
+            ),
+            SearchPane::Diff => (explorer || self.right_is_diff(), FocusPane::Right),
+            SearchPane::File => (explorer, FocusPane::Right),
+            SearchPane::ExplorerTree => (explorer, FocusPane::Left),
+        };
+        shown.then_some(pane)
     }
 }
 

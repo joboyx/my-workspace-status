@@ -1,12 +1,16 @@
-//! Viewed-mark and comment store saves, run off the loop thread.
+//! Viewed-mark, comment, and tree-share saves, run off the loop thread.
 //!
 //! A save locks the store file, merges the changes this session made since
 //! its last load or save into the bucket on disk, and atomic-writes the
 //! file ([`save_viewed_store`], [`save_comment_store`]). That is blocking
 //! file I/O, so the reducer only asks for a save ([`StoreSync::want`]).
-//! The interpreter runs it as a serial worker job: one save per store file
-//! at a time, so the saves of one file land in the order they started.
+//! The interpreter runs it as a serial worker job: one save per store kind
+//! at a time, so the saves of one kind land in the order they started.
 //! The reducer then lands the merged bucket ([`StoreSync::land`]).
+//!
+//! The tree's share is one value, a store with one entry
+//! ([`TreeShareStore`]): its save writes the value it took
+//! ([`save_tree_share`]), so the last one wins.
 //!
 //! A change made while a save runs is not lost: landing applies it on top
 //! of the merged bucket, and the next save sends it. A failed save keeps
@@ -21,7 +25,12 @@ use std::time::Duration;
 
 use super::comments::{save_comment_store, CommentStore};
 use super::persist::apply_session_delta;
+use super::ui_state_store::save_tree_share;
 use super::viewed::{save_viewed_store, workspace_store_id, ViewedStore};
+
+/// The tree pane's share of the terminal width as a store: one entry, or
+/// none while the share is the default.
+pub(crate) type TreeShareStore = BTreeMap<(), f64>;
 
 /// One persisted store a save job writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,17 +39,22 @@ pub enum StoreKind {
     Viewed,
     /// Comments ([`super::comments`]).
     Comments,
+    /// The tree pane's share of the terminal width, `treeShare` in the
+    /// UI-state store ([`super::ui_state_store`]).
+    TreeShare,
 }
 
 impl StoreKind {
     /// Every store kind.
-    pub(crate) const ALL: [StoreKind; 2] = [StoreKind::Viewed, StoreKind::Comments];
+    pub(crate) const ALL: [StoreKind; 3] =
+        [StoreKind::Viewed, StoreKind::Comments, StoreKind::TreeShare];
 
     /// Word for the save-failure status (`viewed save failed: …`).
     pub(crate) fn label(self) -> &'static str {
         match self {
             StoreKind::Viewed => "viewed",
             StoreKind::Comments => "comment",
+            StoreKind::TreeShare => "tree width",
         }
     }
 
@@ -49,6 +63,7 @@ impl StoreKind {
         match self {
             StoreKind::Viewed => "reviewed-mark changes",
             StoreKind::Comments => "comment changes",
+            StoreKind::TreeShare => "tree width changes",
         }
     }
 }
@@ -147,6 +162,13 @@ impl<K: Ord + Clone, V: PartialEq + Clone> StoreSync<K, V> {
         }
     }
 
+    /// `store` is not what the running save sent, or, with none running,
+    /// not the bucket as last loaded or saved.
+    pub(crate) fn differs(&self, store: &BTreeMap<K, V>) -> bool {
+        let sent = self.inflight.as_ref().map(|(sent, _)| sent);
+        store != sent.unwrap_or(&self.baseline)
+    }
+
     /// A save is asked for and none runs: a worker may start one.
     pub(crate) fn ready(&self) -> bool {
         self.wanted && self.inflight.is_none()
@@ -229,6 +251,13 @@ pub(crate) enum StoreSaveJob {
         path: PathBuf,
         cwd: PathBuf,
     },
+    /// Tree-share save. It has no baseline: the one value it writes
+    /// replaces the one in the file.
+    TreeShare {
+        store: TreeShareStore,
+        path: PathBuf,
+        cwd: PathBuf,
+    },
 }
 
 impl StoreSaveJob {
@@ -237,6 +266,7 @@ impl StoreSaveJob {
         match self {
             StoreSaveJob::Viewed { .. } => StoreKind::Viewed,
             StoreSaveJob::Comments { .. } => StoreKind::Comments,
+            StoreSaveJob::TreeShare { .. } => StoreKind::TreeShare,
         }
     }
 
@@ -262,6 +292,13 @@ impl StoreSaveJob {
                 save_comment_store(&baseline, &store, &path, &workspace_store_id(&cwd))
                     .map_err(|err| err.to_string()),
             ),
+            StoreSaveJob::TreeShare { store, path, cwd } => {
+                let id = workspace_store_id(&cwd);
+                let saved = store
+                    .values()
+                    .try_for_each(|share| save_tree_share(&path, &id, *share));
+                StoreSaved::TreeShare(saved.map(|()| store).map_err(|err| err.to_string()))
+            }
         }
     }
 }
@@ -272,6 +309,8 @@ pub(crate) enum StoreSaved {
     Viewed(Result<ViewedStore, String>),
     /// Comment save result.
     Comments(Result<CommentStore, String>),
+    /// Tree-share save result: the share the job wrote.
+    TreeShare(Result<TreeShareStore, String>),
 }
 
 impl StoreSaved {
@@ -280,6 +319,7 @@ impl StoreSaved {
         match self {
             StoreSaved::Viewed(_) => StoreKind::Viewed,
             StoreSaved::Comments(_) => StoreKind::Comments,
+            StoreSaved::TreeShare(_) => StoreKind::TreeShare,
         }
     }
 
@@ -288,6 +328,7 @@ impl StoreSaved {
         match kind {
             StoreKind::Viewed => StoreSaved::Viewed(Err(message)),
             StoreKind::Comments => StoreSaved::Comments(Err(message)),
+            StoreKind::TreeShare => StoreSaved::TreeShare(Err(message)),
         }
     }
 }

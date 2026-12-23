@@ -68,6 +68,8 @@ $WS wait '^ tree _{58} diff _{90}$'
 if [ -e "$RUN/state/ui-state.json" ]; then jq -e 'has("treeShare") | not' "$RUN/state/ui-state.json"; fi
 $WS key '>'
 $WS wait '^ tree _{66} diff _{82}$'
+# A worker writes the file: give it up to 5 s.
+for _ in $(seq 50); do grep -qs treeShare "$RUN/state/ui-state.json" && break; sleep 0.1; done
 jq -e '.treeShare | to_entries | (length == 1 and .[0].value == 0.45)' "$RUN/state/ui-state.json"
 $WS resize 220x45
 $WS wait '^ tree _{93} diff _{115}$'
@@ -112,10 +114,21 @@ $WS key '|'
 $WS wait '^ tree _{154}$'
 $WS key '<'
 $WS wait '^ tree _{50} diff _{98}$'
+# `n` of a tree search shows the tree, also from the right pane. The search
+# lands on the `app` repo row, so the right pane is its graph.
+$WS key /
+$WS type 'app'
+$WS key Enter
+$WS key '|'
+$WS wait '^ tree _{154}$'
+$WS key Tab
+$WS wait '^ graph _{153}$'
+$WS key n
+$WS wait '^ tree _{154}$'
 $WS doctor
 ```
 
-Expect: `|` shows the tree alone across all 160 columns and the status row has a ` full width ` pill. `Tab` shows the diff alone; it is wide enough for side by side, so the header and the pill say `split`. `Esc` goes back to the tree, still at full width. `|` brings the 64-column tree back and the pill goes. After `|` once more, `<` ends the full width and narrows the tree by 8 columns.
+Expect: `|` shows the tree alone across all 160 columns and the status row has a ` full width ` pill. `Tab` shows the diff alone; it is wide enough for side by side, so the header and the pill say `split`. `Esc` goes back to the tree, still at full width. `|` brings the 64-column tree back and the pill goes. After `|` once more, `<` ends the full width and narrows the tree by 8 columns. With a tree search armed and the graph at full width, `n` moves the focus to the tree, so the row it lands on shows.
 
 **PASS:** every `wait` is ok, the `grep` finds `split` on `sp3-diff`, `sp3-split` has no `full width`, and `doctor` is ok.
 

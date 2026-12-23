@@ -910,7 +910,7 @@ mod tests {
             .expect("run drives the loop, then quits");
         assert!(
             run_tail.contains("flush_store_saves("),
-            "quit must finish the viewed and comment saves before the runtime shuts down"
+            "quit must finish the store saves before the runtime shuts down"
         );
         let blame_state = include_str!("state/line_blame.rs");
         assert!(

@@ -198,6 +198,7 @@ impl JobRelease {
             Self::StoreSave { kind } => match kind {
                 StoreKind::Viewed => "viewed save",
                 StoreKind::Comments => "comment save",
+                StoreKind::TreeShare => "tree width save",
             },
             Self::PrTitles => "PR title fill",
             Self::Clipboard { .. } => "clipboard copy",

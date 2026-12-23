@@ -259,6 +259,7 @@ impl AppState {
                     } else {
                         -1
                     };
+                    self.show_at_full_width(self.search_target);
                     self.apply_search(step)
                 } else {
                     self.status = StatusMessage::warn(super::NO_SEARCH_ARMED);
