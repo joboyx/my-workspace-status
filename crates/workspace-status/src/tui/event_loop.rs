@@ -908,8 +908,9 @@ fn handle_input(ctx: &mut LoopCtx<'_>, msg: InputMsg) {
 /// CSI-u with REPORT_EVENT_TYPES sends a Release after every Press. Do not
 /// dispatch it: `dispatch` would clear `GPending`. CSI-u without event
 /// types sends that release as another Press. Drop a protocol same-key
-/// Press only inside the echo window so `gt` / `gT` stay tab actions and a
-/// later typeless `g` still completes `gg`. A raw-byte second `g` is a new
+/// Press only inside the echo window so `gt` / `gT` stay tab actions, one
+/// `q` tap does not go back twice or quit, and a later typeless `g` or `q`
+/// still completes `gg` or `q q`. A raw-byte second `g` or `q` is a new
 /// tap. Pending expiry clears a stale arming `g`.
 pub(crate) fn decode_input(
     state: &mut AppState,
@@ -932,9 +933,8 @@ pub(crate) fn decode_input(
 /// True when `event` is another key (or a click or the wheel) than the one
 /// that answers `press q again to quit`, bound or not.
 ///
-/// `q` and Ctrl-C answer it. So does Enter on the palette Quit row, which
-/// arms the same prompt while a git write runs. A key release, a key repeat,
-/// a bare modifier key, and pointer motion are not a new key.
+/// `q` and Ctrl-C answer it. A key release, a key repeat, a bare modifier
+/// key, and pointer motion are not a new key.
 fn ends_q_quit_arm(event: &crossterm::event::Event, action: &Action) -> bool {
     use crossterm::event::{Event, KeyCode, KeyEventKind, MouseEventKind};
     let pressed = match event {
@@ -947,11 +947,7 @@ fn ends_q_quit_arm(event: &crossterm::event::Event, action: &Action) -> bool {
         ),
         _ => false,
     };
-    pressed
-        && !matches!(
-            action,
-            Action::BackOrQuit | Action::CtrlC | Action::QuickOpenSubmit
-        )
+    pressed && !matches!(action, Action::BackOrQuit | Action::CtrlC)
 }
 
 fn dispatch_input(

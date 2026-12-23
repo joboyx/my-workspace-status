@@ -22,9 +22,14 @@ fn state() -> AppState {
 
 /// One event through the live loop's decode and dispatch, arriving at `at`.
 fn send_at(app: &mut AppState, event: &Event, at: Instant) -> Effect {
+    send_from(app, event, KeyStrokeOrigin::LegacyByte, at)
+}
+
+/// [`send_at`] for bytes that came from `origin`.
+fn send_from(app: &mut AppState, event: &Event, origin: KeyStrokeOrigin, at: Instant) -> Effect {
     app.begin_input(at);
-    let effect = decode_input(app, event, KeyStrokeOrigin::LegacyByte, at)
-        .map_or(Effect::None, |action| app.dispatch(action));
+    let effect =
+        decode_input(app, event, origin, at).map_or(Effect::None, |action| app.dispatch(action));
     app.end_input();
     effect
 }
@@ -282,6 +287,98 @@ fn another_key_ends_the_quit_request_and_does_its_own_job() {
         send(&mut app, &event);
         assert_eq!(app.status, PROMPT, "{event:?}");
         assert_eq!(q(&mut app), Effect::Quit, "{event:?}");
+    }
+}
+
+/// One tap of `code` on a terminal that reports the key-up as a second
+/// press, 2 ms after the first. Returns what the two reports did.
+fn typeless_tap(app: &mut AppState, code: KeyCode, at: Instant) -> [Effect; 2] {
+    let up = at + Duration::from_millis(2);
+    [at, up].map(|at| send_from(app, &key(code), KeyStrokeOrigin::Protocol, at))
+}
+
+/// One tap is one `q`, also when the terminal reports the key-up as a press.
+#[test]
+fn a_key_up_reported_as_a_press_is_not_a_second_q() {
+    let t0 = instant_ago(Duration::from_secs(10));
+    let later = t0 + Duration::from_millis(100);
+    let q = KeyCode::Char('q');
+
+    for pending in [None, Some('z'), Some('g')] {
+        let mut app = state();
+        if let Some(pending) = pending {
+            typeless_tap(&mut app, KeyCode::Char(pending), t0);
+        }
+        let asked = typeless_tap(&mut app, q, later);
+        assert_eq!(asked, [Effect::None, Effect::None], "{pending:?}");
+        assert_eq!(app.status, PROMPT, "{pending:?}");
+        let second = later + Duration::from_millis(100);
+        assert_eq!(typeless_tap(&mut app, q, second)[0], Effect::Quit);
+    }
+
+    let mut app = state();
+    app.open_compare_tab("app".into(), "main".into(), "HEAD".into());
+    app.focus = FocusPane::Right;
+    typeless_tap(&mut app, q, t0);
+    assert_eq!(app.focus, FocusPane::Left);
+    assert_eq!(app.tabs.len(), 2, "the compare tab stays");
+
+    let mut app = state();
+    readme_diff(&mut app);
+    send(&mut app, &key(KeyCode::Char('V')));
+    assert!(app.diff_visual_anchor.is_some());
+    typeless_tap(&mut app, q, t0);
+    assert!(app.diff_visual_anchor.is_none());
+    assert_eq!(app.focus, FocusPane::Right, "only the highlight ends");
+
+    let mut app = state();
+    send(&mut app, &key(KeyCode::Char('?')));
+    typeless_tap(&mut app, q, t0);
+    assert!(!app.help_open);
+    assert_ne!(app.status, PROMPT, "only the help closes");
+}
+
+/// Two presses that arrive in one read are two presses when the bytes say
+/// so: raw bytes, or a report with a release between them.
+#[test]
+fn two_q_presses_in_one_read_quit() {
+    let now = Instant::now();
+    let press = key(KeyCode::Char('q'));
+    let mut app = state();
+    send_at(&mut app, &press, now);
+    assert_eq!(send_at(&mut app, &press, now), Effect::Quit);
+
+    let release = Event::Key(KeyEvent::new_with_kind(
+        KeyCode::Char('q'),
+        KeyModifiers::NONE,
+        KeyEventKind::Release,
+    ));
+    let mut app = state();
+    send_from(&mut app, &press, KeyStrokeOrigin::Protocol, now);
+    send_from(&mut app, &release, KeyStrokeOrigin::Protocol, now);
+    let second = send_from(&mut app, &press, KeyStrokeOrigin::Protocol, now);
+    assert_eq!(second, Effect::Quit);
+}
+
+/// During a git write the palette Quit row closes the palette and asks.
+/// The `q` that the prompt names then quits, also off the root.
+#[test]
+fn the_palette_quit_row_during_a_write_closes_the_palette_and_asks() {
+    for off_root in [false, true] {
+        let mut app = state();
+        if off_root {
+            readme_diff(&mut app);
+        }
+        for c in ":quit".chars() {
+            send(&mut app, &key(KeyCode::Char(c)));
+        }
+        let row = app.command_palette().and_then(|p| p.selected_action());
+        assert_eq!(row, Some(Action::Quit));
+        assert_eq!(app.quit_while_busy(Instant::now()), Effect::None);
+        assert!(app.quick_open.is_none(), "the palette closes");
+        assert_eq!(app.status, "git write running · press q again to exit");
+        assert!(app.q_quits(), "the write check sees a quit");
+        assert_eq!(q(&mut app), Effect::Quit, "off the root: {off_root}");
     }
 }
 

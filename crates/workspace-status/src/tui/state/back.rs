@@ -114,6 +114,9 @@ impl AppState {
     /// `q`: one step back; with none left, close the session tab, or on the
     /// Workspace tab ask for a second `q` and then quit.
     pub(super) fn back_or_quit(&mut self) -> Effect {
+        if self.q_quit_is_asked() {
+            return self.press_q_to_quit(Q_EXIT_PROMPT, self.input_clock());
+        }
         if let Some(effect) = self.step_back() {
             return effect;
         }
@@ -123,9 +126,11 @@ impl AppState {
         self.press_q_to_quit(Q_EXIT_PROMPT, self.input_clock())
     }
 
-    /// True when `q` asks to quit: the Workspace tab with no step back left.
+    /// True when `q` asks to quit or confirms it: on the Workspace tab with
+    /// no step back left, and wherever a `press q again` prompt is live (the
+    /// palette Quit row can ask from any pane or tab).
     pub(crate) fn q_quits(&self) -> bool {
-        self.tabs.is_workspace() && self.back_step().is_none()
+        self.q_quit_is_asked() || (self.tabs.is_workspace() && self.back_step().is_none())
     }
 }
 

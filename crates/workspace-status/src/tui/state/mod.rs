@@ -2916,6 +2916,13 @@ impl AppState {
         Effect::None
     }
 
+    /// True while a `press q again` prompt waits for its second `q`, by the
+    /// arrival of the input being handled.
+    fn q_quit_is_asked(&self) -> bool {
+        let until = self.ctrl_c_armed_until.or(self.ctrl_c_closed_until);
+        self.quit_armed_by_q && until.is_some_and(|until| self.input_clock() < until)
+    }
+
     /// Any other key after a `q` that asked to quit ends that request and
     /// clears its prompt. An arm from Ctrl-C stays.
     pub(crate) fn end_q_quit_arm(&mut self) {
@@ -2957,7 +2964,9 @@ impl AppState {
     ///
     /// Same chord as Ctrl-C: the first press arms the window and shows
     /// [`QUIT_WHILE_BUSY_PROMPT`]; a second `q` or Ctrl-C inside it quits.
+    /// The palette closes first: `q` would type in its field.
     pub fn quit_while_busy(&mut self, now: Instant) -> Effect {
+        self.close_quick_open();
         self.press_q_to_quit(QUIT_WHILE_BUSY_PROMPT, now)
     }
 

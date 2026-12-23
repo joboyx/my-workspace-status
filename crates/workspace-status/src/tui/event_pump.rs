@@ -95,11 +95,11 @@ pub fn classify_busy_action(action: &Action) -> BusyAction {
 /// action, and an [`Action::Release`] on a pinned popover action line runs
 /// that line, so busy classification uses that inner action when
 /// provided. `q` ([`Action::BackOrQuit`]) passes [`Action::Quit`] where it
-/// asks to quit, and nothing where it goes back or closes a tab. `y` / `Y` on the push confirm pass [`Action::Push`] as the
-/// inner action: a push is a remote op, not an exclusive write. Quick Open
-/// nav / typing stay [`BusyAction::Handle`]. Submit with no inner action
-/// (files mode, empty list, a field line) stays Handle (same as
-/// [`classify_busy_action`]).
+/// asks to quit, and nothing where it goes back or closes a tab. `y` / `Y`
+/// on the push confirm pass [`Action::Push`] as the inner action: a push is
+/// a remote op, not an exclusive write. Quick Open nav / typing stay
+/// [`BusyAction::Handle`]. Submit with no inner action (files mode, empty
+/// list, a field line) stays Handle (same as [`classify_busy_action`]).
 pub fn classify_busy_dispatch(action: &Action, inner_action: Option<&Action>) -> BusyAction {
     match (action, inner_action) {
         (

@@ -1637,6 +1637,41 @@ fn typeless_csi_u_echo_of_g_chord_key_is_dropped() {
     );
 }
 
+/// The echo of a `q` is dropped in every mode where `q` goes back, quits,
+/// or closes an overlay. A text field keeps both characters.
+#[test]
+fn typeless_csi_u_echo_of_q_is_dropped_where_q_is_a_command() {
+    let q = key(KeyCode::Char('q'));
+    let second = |mode| {
+        let mut echo = GChordEchoState::default();
+        assert!(!drop_protocol_dup_g_chord_press(&mut echo, mode, &q));
+        // The first press may have changed the mode.
+        drop_protocol_dup_g_chord_press(&mut echo, normal(), &q)
+    };
+    let pending_z = InputMode::ZPending {
+        search_active: false,
+    };
+    for mode in [
+        normal(),
+        pending_z,
+        pending_g(),
+        InputMode::DiffVisual,
+        InputMode::Help,
+        InputMode::BlameMenu,
+        InputMode::Doctor,
+    ] {
+        assert!(second(mode), "{mode:?}");
+    }
+    for mode in [
+        InputMode::SearchPrompt,
+        InputMode::HelpSearch,
+        InputMode::QuickOpen,
+        InputMode::Comment,
+    ] {
+        assert!(!second(mode), "{mode:?}");
+    }
+}
+
 #[test]
 fn raw_byte_second_g_is_not_a_protocol_echo() {
     let mut echo = GChordEchoState::default();
