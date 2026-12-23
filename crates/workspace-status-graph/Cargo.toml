@@ -1,6 +1,6 @@
 [package]
 name = "workspace-status-graph"
-version = "0.1.342"
+version = "0.1.343"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
