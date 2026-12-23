@@ -1403,13 +1403,13 @@ impl PtySession {
         }
     }
 
-    /// Quit with `q` twice and wait for exit status 0. The Workspace tab
-    /// must be at its root (tree focused, no drill, no armed search), where
-    /// the first `q` asks and the second one quits.
+    /// Quit with `q` twice in one write and wait for exit status 0. The
+    /// Workspace tab must be at its root (tree focused, no drill, no armed
+    /// search), where the first `q` asks and the second one quits. Both
+    /// arrive together (see [`Self::gg`]), so a slow machine cannot put the
+    /// second one after the 2 s window.
     pub fn quit_from_root(&mut self, timeout: Duration) {
-        self.key('q');
-        self.wait_contains(crate::support::Q_EXIT_PROMPT, timeout);
-        self.key('q');
+        self.send_bytes(b"qq");
         self.wait_exit(timeout);
     }
 

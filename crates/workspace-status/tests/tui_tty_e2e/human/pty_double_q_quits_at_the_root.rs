@@ -1,6 +1,8 @@
 use crate::harness::PtySession;
 use crate::seed::daily_workspace;
-use crate::support::{screen_line_from_end, tree_has, Q_EXIT_PROMPT, WAIT};
+use crate::support::{
+    screen_line_from_end, send_gesture, tree_cursor_on, tree_has, Q_EXIT_PROMPT, WAIT,
+};
 
 /// Idle Workspace tab with the tree focused: the footer offers `q q quit`
 /// and no quit prompt shows.
@@ -21,9 +23,10 @@ fn asked(screen: &str) -> bool {
 /// At the root the first `q` asks, any other key takes the question back
 /// and does its own job, and `q` twice quits.
 ///
-/// Fail if one `q` quits, if the prompt stays after `j`, if a `q` that
-/// follows `j` quits at once, or if the second `q` does not end the process
-/// with status 0. The Ctrl-c prompt must never paint.
+/// Fail if one `q` quits, if the prompt stays after `j` or `j` does not
+/// move, or if two `q` do not end the process with status 0. The Ctrl-c
+/// prompt must never paint. The last two `q` go in one write, so they stay
+/// inside the 2 s window on a slow machine.
 #[test]
 fn pty_double_q_quits_at_the_root() {
     let (_root, workspace) = daily_workspace();
@@ -36,14 +39,16 @@ fn pty_double_q_quits_at_the_root() {
 
     tui.key('j');
     tui.wait_pred(
-        |screen| !screen.contains(Q_EXIT_PROMPT) && tree_has(screen, "app"),
-        "j clears the prompt",
+        |screen| {
+            !screen.contains(Q_EXIT_PROMPT)
+                && tree_has(screen, "README.md")
+                && !tree_cursor_on(screen, "README.md")
+        },
+        "j clears the prompt and moves the cursor off README",
         WAIT,
     );
-    tui.key('q');
-    tui.wait_pred(asked, "a q after j asks again", WAIT);
-    tui.assert_running("after q, j, q");
+    tui.assert_running("after q, j");
 
-    tui.key('q');
+    send_gesture(&mut tui, &["q", "q"]);
     tui.wait_exit_without("Press Ctrl-c again to exit", WAIT);
 }

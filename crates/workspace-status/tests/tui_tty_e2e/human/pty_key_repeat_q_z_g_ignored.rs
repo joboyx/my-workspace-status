@@ -2,8 +2,8 @@ use crate::harness::PtySession;
 use crate::seed::daily_workspace;
 use crate::support::{
     crumb_row, documented_launch_first_paint, no_updates_group_folded, no_wrong_overlays,
-    prove_keys_handled, status_row, tree_cursor_on, tree_dir_collapsed, tree_dir_expanded,
-    tree_has, GIT_WAIT, WAIT,
+    prove_keys_handled, send_gesture, status_row, tree_cursor_on, tree_dir_collapsed,
+    tree_dir_expanded, tree_has, GIT_WAIT, Q_EXIT_PROMPT, WAIT,
 };
 
 fn left_tree_not_drilled(screen: &str) -> bool {
@@ -47,6 +47,7 @@ fn on_app_expanded(screen: &str) -> bool {
         && !screen.contains("UNSTAGED")
         && !screen.contains("z…")
         && !screen.contains("Press Ctrl-c again to exit")
+        && !screen.contains(Q_EXIT_PROMPT)
         && crumb.contains("workspace › app")
         && !crumb.contains("[app]")
         && left_tree_not_drilled(screen)
@@ -60,7 +61,7 @@ fn on_app_expanded(screen: &str) -> bool {
 ///
 /// After first paint (cursor on dirty README): `gg` to the workspace root.
 /// One CSI-u `j` press (`CSI 106 ; 1 : 1 u`) lands on expanded `app` with
-/// README still visible. Repeat `q` must not quit. Repeat `z` must not fold
+/// README still visible. Two Repeat `q` must not ask or quit. Repeat `z` must not fold
 /// or paint `z…`. Repeat `g` must not arm the `g` chord; a following CSI-u
 /// `g` press stays on `app` (it would complete `gg` if Repeat had armed).
 /// Then two real `q` bytes quit. A no-op first move, a G/End jump, a fold, a
@@ -97,8 +98,9 @@ fn pty_key_repeat_q_z_g_ignored() {
         WAIT,
     );
 
-    tui.letter_repeat('q');
-    tui.assert_running("CSI-u Repeat q must not quit");
+    // Two in one write: if a Repeat acted as a press, they would quit.
+    let repeat_q = "\x1b[113;1:2u";
+    send_gesture(&mut tui, &[repeat_q, repeat_q]);
     tui.wait_pred(
         on_app_expanded,
         "CSI-u Repeat q stays on expanded app (no quit prompt; a press q would ask)",
