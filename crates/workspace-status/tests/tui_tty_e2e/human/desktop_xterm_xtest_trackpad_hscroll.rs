@@ -22,7 +22,8 @@ use crate::support::{tree_cursor_on, GIT_WAIT, WAIT};
 fn desktop_xterm_xtest_trackpad_hscroll() {
     let (_root, workspace) = daily_workspace();
     seed_long_path_file(&workspace);
-    let tui = DesktopSession::open_xterm_size(&workspace, 64, 24);
+    // Wide enough that the middle cut keeps the whole prefix of the long name.
+    let tui = DesktopSession::open_xterm_size(&workspace, 96, 24);
     let _ = tui.wait_clipped_long_path_row(WAIT);
 
     let readme_hit = tree_row_containing(&tui.screen(), "README.md")
