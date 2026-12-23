@@ -17,7 +17,6 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::common::hscroll::TREE_HSCROLL_TAIL;
 use super::harness::{
     clipped_long_path_row, write_baseline_user_config, write_fresh_update_check, COLS, ROWS,
 };
