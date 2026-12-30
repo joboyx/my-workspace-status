@@ -5789,7 +5789,7 @@ fn remove_worktree_hidden_is_noop() {
 }
 
 /// Record a background fetch outcome in `app`'s store the way another
-/// `ws` instance in the same workspace does: claim, then finish.
+/// `myws` instance in the same workspace does: claim, then finish.
 fn record_other_instance_fetch(app: &AppState, failed: bool, now: u64) -> u64 {
     crate::tui::fetch_claim::try_claim_background_fetch(
         &app.fetch_store_path,
@@ -5827,7 +5827,7 @@ fn background_fetch_record_starts_the_outage_once_per_generation() {
     assert_eq!(app.status, "", "no status-slot error");
     assert_eq!(
         fetch_outage_toasts(&app),
-        ["git fetch: failed in another ws"]
+        ["git fetch: failed in another myws"]
     );
     assert!(fetch_outage(&app), "the header mark shows");
 
@@ -5865,7 +5865,7 @@ fn background_fetch_record_success_ends_the_outage_and_keeps_the_status() {
     assert!(app.apply_background_fetch_record(now));
     assert_eq!(
         fetch_outage_toasts(&app),
-        ["git fetch: failed in another ws"],
+        ["git fetch: failed in another myws"],
         "a failure after the recovery toasts again"
     );
 }

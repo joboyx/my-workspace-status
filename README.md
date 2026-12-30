@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="docs/images/icon.svg" alt="workspace-status icon: three repo rows on a dark tile, each ending in a sync mark: a grey check, a green up arrow and a red down arrow" width="96" height="96">
+  <img src="docs/images/icon.svg" alt="my-workspace-status icon: three repo rows on a dark tile, each ending in a sync mark: a grey check, a green up arrow and a red down arrow" width="96" height="96">
 </p>
 
-<h1 align="center">workspace-status</h1>
+<h1 align="center">my-workspace-status</h1>
 
 <p align="center"><strong>Git status for every repo and worktree under the current directory, in one TUI.</strong></p>
 
-<p align="center">A terminal UI (TUI) for multi-repo git status that shows every repository and git worktree in a folder in one tree, with diffs, a commit graph, staging, stash, fetch, pull and branch checkout. The <code>ws</code> command also prints the same snapshot as plain text or JSON for scripts and AI coding agents.</p>
+<p align="center">A terminal UI (TUI) for multi-repo git status that shows every repository and git worktree in a folder in one tree, with diffs, a commit graph, staging, stash, fetch, pull and branch checkout. The <code>myws</code> command also prints the same snapshot as plain text or JSON for scripts and AI coding agents.</p>
 
 <p align="center">
   <a href="https://github.com/joboyx/my-workspace-status/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/joboyx/my-workspace-status/test.yml?branch=main&label=CI" alt="CI status"></a>
@@ -31,7 +31,7 @@
   <a href="#faq">FAQ</a>
 </p>
 
-![The workspace-status TUI on a demo workspace. The left pane is a tree of repos, linked worktrees and dirty files; the cursor moves down the dirty files with j and k. The right pane follows the cursor: the diff of the focused file, or the commit graph when a folder is focused.](docs/images/01-tree-diff.gif)
+![The my-workspace-status TUI on a demo workspace. The left pane is a tree of repos, linked worktrees and dirty files; the cursor moves down the dirty files with j and k. The right pane follows the cursor: the diff of the focused file, or the commit graph when a folder is focused.](docs/images/01-tree-diff.gif)
 
 ## Why
 
@@ -39,11 +39,11 @@ Cursor and VS Code's source control pane is fine for one repo. It falls apart on
 
 This is the glance I wanted instead. Left pane is the workspace tree (repos, worktrees, dirty files). Right pane is the graph, the diff, or the commit. Fetch, pull, checkout, stash, search, mark files reviewed — without opening each folder in the IDE.
 
-`ws` on a TTY opens that. `--plain` and `--json` print the same snapshot if an agent is calling it.
+`myws` on a TTY opens that. `--plain` and `--json` print the same snapshot if an agent is calling it.
 
 ## Features
 
-- **Every repo in one tree.** `ws` finds the git repos under the current folder (3 levels deep by default) and shows each repo, its linked worktrees and its dirty files in one tree.
+- **Every repo in one tree.** `myws` finds the git repos under the current folder (3 levels deep by default) and shows each repo, its linked worktrees and its dirty files in one tree.
 - **Tree, diff and graph.** The right pane follows the tree cursor: the diff of the focused file, or the commit graph of the focused repo with merges and stashes. Enter a commit to list its files. When the diff pane is 100 columns or wider, the diff shows side by side (`<` / `>` resize the panes).
 - **Git actions without leaving the tree.** Stage, unstage, revert, stash, fetch, pull, push, check out or create a branch, merge a commit, and remove a linked worktree. Writes that lose work ask `y` / `n` first.
 - **Stays live.** The TUI watches your files and checks a repo when it changes. It also runs `git fetch` in the background every 5 minutes. Changed rows flash.
@@ -115,14 +115,14 @@ Rebuild these clips and their PNG stills (`docs/images/stills/`) with `./scripts
 
 ### GitHub Release
 
-Installs `workspace-status`, `ws`, and `workspace-status-update` into `~/.local/bin` (already on PATH for Ubuntu login shells). The installer cannot mutate the parent shell PATH, so export it and `hash -r` in the same session:
+Installs `myws` and `workspace-status-update` into `~/.local/bin` (already on PATH for Ubuntu login shells). The old names `workspace-status` and `ws` are installed too and run the same app; `ws` says to use `myws`, and a later release removes it. The installer cannot mutate the parent shell PATH, so export it and `hash -r` in the same session:
 
 ```bash
 curl -LsSf https://github.com/joboyx/my-workspace-status/releases/latest/download/workspace-status-installer.sh | sh
 export PATH="$HOME/.local/bin:$PATH" && hash -r
 ```
 
-Update that install with `ws --update` (same as `workspace-status --update`). That prints GitHub Release notes for versions newer than the installed binary, then runs `workspace-status-update`. After a new install it starts the new version with the same arguments minus `--update`, so `ws --update` alone opens the TUI. When nothing new was installed (already current, network error, installer failure), it exits with the updater's exit code. The installer also places that sidecar next to the binaries. On a TTY, `ws` also checks GitHub Releases at most every 6 hours and asks `workspace-status <current> → <latest> available. Update? [y/N]` before the TUI if a newer release exists (blank Enter is no). `y` runs the same update; when nothing new was installed, the current version opens. `--plain` and `--json` skip that check; `WS_STATUS_UPDATE_CHECK=0` or the config key `"updateCheck": false` turns it off.
+Update that install with `myws --update`. That prints GitHub Release notes for versions newer than the installed binary, then runs `workspace-status-update`. After a new install it starts the new version with the same arguments minus `--update`, so `myws --update` alone opens the TUI. When nothing new was installed (already current, network error, installer failure), it exits with the updater's exit code. The installer also places that sidecar next to the binaries. On a TTY, `myws` also checks GitHub Releases at most every 6 hours and asks `my-workspace-status <current> → <latest> available. Update? [y/N]` before the TUI if a newer release exists (blank Enter is no). `y` runs the same update; when nothing new was installed, the current version opens. `--plain` and `--json` skip that check; `WS_STATUS_UPDATE_CHECK=0` or the config key `"updateCheck": false` turns it off.
 
 Windows:
 
@@ -136,7 +136,7 @@ Uninstall:
 ./scripts/uninstall.sh
 ```
 
-That removes `~/.local/bin/{ws,workspace-status,workspace-status-update}` (and a leftover `~/.cargo/bin` copy) and the cargo-dist receipt under `${XDG_CONFIG_HOME:-$HOME/.config}/workspace-status/`.
+That removes `~/.local/bin/{myws,ws,workspace-status,workspace-status-update}` (and a leftover `~/.cargo/bin` copy) and the cargo-dist receipt under `${XDG_CONFIG_HOME:-$HOME/.config}/workspace-status/`.
 
 ### From source
 
@@ -150,15 +150,15 @@ From a local clone:
 
 ### Dev build (side by side)
 
-Install this checkout next to the released `ws` without touching it:
+Install this checkout next to the released `myws` without touching it:
 
     ./scripts/install-dev.sh
 
-That builds into `target/dev-install` and installs `ws-dev`, `workspace-status-dev`, and `workspace-status-update-dev` into `~/.local/bin` (`WS_DEV_BIN_DIR` overrides). `ws-dev --version` shows the git sha. `ws-dev --update` rebuilds and reinstalls this checkout, then starts the new build the same way. The update shim points at this checkout, so moving or deleting the checkout breaks `ws-dev --update` (run the script again from the new place). Dev builds skip the release update prompt. `./scripts/install-dev.sh --uninstall` removes only the `-dev` names.
+That builds into `target/dev-install` and installs `myws-dev`, `workspace-status-dev`, and `workspace-status-update-dev` into `~/.local/bin` (`WS_DEV_BIN_DIR` overrides). `myws-dev --version` shows the git sha. `myws-dev --update` rebuilds and reinstalls this checkout, then starts the new build the same way. The update shim points at this checkout, so moving or deleting the checkout breaks `myws-dev --update` (run the script again from the new place). Dev builds skip the release update prompt. `./scripts/install-dev.sh --uninstall` removes only the `-dev` names (also a `ws-dev` from before the rename).
 
 ## Agents
 
-On a TTY, `ws` without `--plain` or `--json` opens the TUI and waits for keys. That hang is the TUI, not a crash. Agents must pass `--plain` or `--json` on every run. Do not rely on a non-TTY stdin.
+On a TTY, `myws` without `--plain` or `--json` opens the TUI and waits for keys. That hang is the TUI, not a crash. Agents must pass `--plain` or `--json` on every run. Do not rely on a non-TTY stdin.
 
 `--plain` is the human text of the workspace snapshot. `--json` is the same snapshot as JSON. See [docs/snapshot.md](./docs/snapshot.md).
 
@@ -170,7 +170,7 @@ Set `WS_STATUS_GLYPHS=ascii`, or `"glyphs": "ascii"` in a config file, for plain
 
 ## Workspace config
 
-`workspace-status` reads `.workspace-status-config.json` from the workspace root. Pin that root with `-C` / `--workspace <path>` or `WS_STATUS_WORKSPACE` (CLI flag > env > process cwd). Missing or non-directory paths error; they do not fall back to cwd.
+`myws` reads `.workspace-status-config.json` from the workspace root. Pin that root with `-C` / `--workspace <path>` or `WS_STATUS_WORKSPACE` (CLI flag > env > process cwd). Missing or non-directory paths error; they do not fall back to cwd.
 
 An optional user file, `~/.config/my-workspace-status/config.json` (`$XDG_CONFIG_HOME` when set), uses the same keys. The workspace file wins per key; `viewDefaults`, `defaultBranches`, and `branchPrefixes` merge per sub-key. Most `WS_STATUS_*` env vars also have a config key (`theme`, `themeMode`, `glyphs`, `watchMs`, `fetchMs`, `fetchConcurrency`, `updateCheck`, `termProgress`, `smoothScroll`, `prPolling`, the store paths, `git`, `prTitleCommand`); a valid env var wins over the key. `editor`, `diffTool`, the store paths, `git`, and `prTitleCommand` pick a program to run or a file to write, so they are allowed only in the user file: a workspace file that sets one fails to load. See [docs/configuration.md](./docs/configuration.md).
 
@@ -204,7 +204,7 @@ Pass `-a` or `--all` to include repos under `hiddenPaths` for that run (`maxDept
 
 In the TUI, `*` focuses the tree on the feature in the current branch name (`feature/ABC-123-x` → `ABC-123`), across repos; `*` again clears it. The palette (`:`) also has `Focus: this repo`, `Focus: type a query…` and `Focus: clear`. Repos outside the focus fold into one dimmed row, and workspace-row fetch, pull and default-branch switch skip them. The focus is saved per workspace root and restored at launch.
 
-Pass one or more repo paths to limit output (e.g. `ws app vendor-docs`). Named repos are included even when under `hiddenPaths` or `ignoredPaths`. Naming a primary does not bring back its linked worktrees under `ignoredPaths`; name such a worktree itself to see it. Named filters may also target linked paths under `.worktrees/` (same discovery as a full collect).
+Pass one or more repo paths to limit output (e.g. `myws app vendor-docs`). Named repos are included even when under `hiddenPaths` or `ignoredPaths`. Naming a primary does not bring back its linked worktrees under `ignoredPaths`; name such a worktree itself to see it. Named filters may also target linked paths under `.worktrees/` (same discovery as a full collect).
 
 ## Plain report markers
 
@@ -214,14 +214,14 @@ Pass one or more repo paths to limit output (e.g. `ws app vendor-docs`). Named r
 
 ## Interactive TUI
 
-On a TTY (without `-v` / `-p` / `-d` / `--plain` / `--json`), `ws` opens the TUI and waits for keys.
+On a TTY (without `-v` / `-p` / `-d` / `--plain` / `--json`), `myws` opens the TUI and waits for keys.
 `-i` / `--tui` forces the TUI when stdout is not a TTY. Those headless flags still win over `--tui`.
 A non-TTY run without those flags prints `--plain`.
 
 The TUI uses the terminal **alternate screen** (DEC 1049, same idea as Vim/less) while running, so frames do not remain in primary scrollback after a normal exit. Before `$EDITOR` (`e`) it leaves that buffer and re-enters on return. `SIGKILL` skips that restore.
 
 Requirements, keymap, and layout details: [docs/configuration.md](./docs/configuration.md).
-To check the setup, run `Doctor: setup checkup` from the command palette (`:`), or `ws doctor` for the same rows as text to paste (exit `1` when a row fails).
+To check the setup, run `Doctor: setup checkup` from the command palette (`:`), or `myws doctor` for the same rows as text to paste (exit `1` when a row fails).
 
 Themes: 13 built-in dark themes, each with a light twin. Pick one with `WS_STATUS_THEME`, the config `theme` key, or a `Theme: <name>` row in the command palette (`:`). Moving over the rows previews each theme; Enter applies it, and Esc puts the old one back. The next launch keeps the last applied theme unless `WS_STATUS_THEME` is set to a known theme (saved in `$XDG_STATE_HOME/my-workspace-status/ui-state.json`, never in the config file). At launch, `themeMode` (default `auto`) picks the light or dark twin that matches the terminal background.
 Slate (`slate`, the default), Tokyo Night (`tokyo-night`), Monokai (`monokai`), Dracula (`dracula`), Gruvbox Dark (`gruvbox-dark`), Catppuccin Mocha (`catppuccin-mocha`), Solarized Dark (`solarized-dark`), Nord (`nord`), Rosé Pine (`rose-pine`), Kanagawa (`kanagawa`), Everforest (`everforest`), One Dark (`one-dark`), GitHub Dark Dimmed (`github-dark-dimmed`).
@@ -235,7 +235,7 @@ Several graph features — including checkout confirm when a local branch is out
 
 ### How do I see the git status of many repositories at once?
 
-Run `ws` in the folder that holds them. It finds every git repo up to 3 levels below that folder (`maxDepth` changes the depth) and shows them in one tree. `ws app vendor-docs` limits the view to the repos you name.
+Run `myws` in the folder that holds them. It finds every git repo up to 3 levels below that folder (`maxDepth` changes the depth) and shows them in one tree. `myws app vendor-docs` limits the view to the repos you name.
 
 ### Does it show git worktrees?
 
@@ -243,11 +243,11 @@ Yes. Each linked worktree under the folder shows under its repo with a link icon
 
 ### How do I use it from a script or an AI coding agent?
 
-Pass `--plain` for text or `--json` for JSON on every run. Without them, `ws` on a TTY opens the TUI and waits for keys. Both flags print the same workspace snapshot; see [docs/snapshot.md](./docs/snapshot.md).
+Pass `--plain` for text or `--json` for JSON on every run. Without them, `myws` on a TTY opens the TUI and waits for keys. Both flags print the same workspace snapshot; see [docs/snapshot.md](./docs/snapshot.md).
 
 ### Why do I see boxes instead of icons?
 
-The TUI uses Nerd Font glyphs. Use a Nerd Font in your terminal (see [Nerd Font](#nerd-font)), or set `WS_STATUS_GLYPHS=ascii` for plain markers. `ws doctor` prints sample glyphs, so you can see whether your font draws them.
+The TUI uses Nerd Font glyphs. Use a Nerd Font in your terminal (see [Nerd Font](#nerd-font)), or set `WS_STATUS_GLYPHS=ascii` for plain markers. `myws doctor` prints sample glyphs, so you can see whether your font draws them.
 
 ## Contributing
 

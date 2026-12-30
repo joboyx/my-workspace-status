@@ -51,7 +51,7 @@ ERRF=""
 
 usage() {
   cat <<'USAGE'
-wsctl: drive this checkout's workspace-status TUI in an isolated tmux run.
+wsctl: drive this checkout's my-workspace-status TUI in an isolated tmux run.
 Every command prints one JSON object on stdout ({"ok":true,...}); a failure
 prints {"ok":false,"cmd":...,"error":...} and exits 1.
 
@@ -221,7 +221,7 @@ usage: wsctl run -- <args>
 
 Runs the same binary headless in the fixture with the run's isolation
 (scripts/verify-tui.sh cli). Needs --plain, --json, --help, --version, or
-doctor as the first word (the ws doctor report: stdin and stdout are not a
+doctor as the first word (the myws doctor report: stdin and stdout are not a
 terminal there); refuses --update and --tui.
 Evidence: evidence/NN-cli-*.{cmd,out,err,rc} (doctor: NN-clidoctor.*).
 JSON: ok (rc is 0), cmd, run, rc, files {cmd,out,err,rc}, stderr, and

@@ -302,7 +302,7 @@ pub fn load_viewed_store(file_path: &Path, workspace_id: &str) -> ViewedStore {
 /// `__legacy__` map when the bucket is missing, like load) and applies
 /// only the delta from `baseline` to `store`: marks this session removed
 /// are removed, marks it added or changed are written, and marks another
-/// `ws` process wrote since `baseline` stay. The caller makes the returned
+/// `myws` process wrote since `baseline` stay. The caller makes the returned
 /// bucket its new `store` and `baseline`.
 ///
 /// Locks a sibling `*.lock` file, keeps every other workspace bucket

@@ -1,4 +1,4 @@
-//! `ws doctor`: the Doctor setup checkup as plain text to paste.
+//! `myws doctor`: the Doctor setup checkup as plain text to paste.
 //!
 //! The report has the rows of the TUI Doctor (`Doctor: setup checkup` in
 //! the command palette), built by the same functions and in the same order
@@ -37,7 +37,7 @@ const STATUS_WIDTH: usize = 7;
 const TEXT_INDENT: usize = 2 + STATUS_WIDTH + 1;
 
 /// Test hook: the longest wait, in milliseconds, for the terminal's
-/// capability replies in `ws doctor`. Only the CLI reads it; the TUI
+/// capability replies in `myws doctor`. Only the CLI reads it; the TUI
 /// always waits [`CAPS_QUERY_TIMEOUT`]. A PTY test sets a long wait so it
 /// can send a signal while the CLI holds raw mode.
 const CAPS_QUERY_TIMEOUT_ENV: &str = "WS_STATUS_CAPS_QUERY_TIMEOUT_MS";
@@ -51,7 +51,7 @@ fn caps_query_timeout(value: Option<&str>) -> Duration {
         .map_or(CAPS_QUERY_TIMEOUT, Duration::from_millis)
 }
 
-/// Run `ws doctor` on the workspace root `cwd`: probe the setup, print the
+/// Run `myws doctor` on the workspace root `cwd`: probe the setup, print the
 /// report on stdout, and return the exit code.
 ///
 /// Loads the config and the settings as the other modes do. A config that
@@ -111,7 +111,7 @@ pub(crate) fn run(cwd: &Path) -> u8 {
 
     let mut out = io::stdout().lock();
     for line in report_lines(&rows, &crate::version_label()) {
-        // A closed stdout (`ws doctor | head`) ends the report; the exit
+        // A closed stdout (`myws doctor | head`) ends the report; the exit
         // code still comes from the rows.
         if writeln!(out, "{line}").is_err() {
             break;
@@ -135,7 +135,7 @@ fn lookup_branch(current: String) -> String {
 
 /// The report lines for `rows`. Pure.
 ///
-/// The head line `Doctor · setup checkup · workspace-status <version>`,
+/// The head line `Doctor · setup checkup · my-workspace-status <version>`,
 /// the summary line `<n> ok · <n> warn · <n> fail · <n> unknown`, then per
 /// group a blank line and its title (`TERMINAL`, `TOOLS`, `FILES`), and per
 /// row `  <status padded to 7> <name>` with the why, `hint: …`, and
@@ -148,7 +148,7 @@ pub(crate) fn report_lines(rows: &[Check], version: &str) -> Vec<String> {
         .collect::<Vec<_>>()
         .join(" · ");
     let mut lines = vec![
-        format!("{DOCTOR_TITLE} · workspace-status {version}"),
+        format!("{DOCTOR_TITLE} · my-workspace-status {version}"),
         summary,
     ];
     let mut group = None;
@@ -263,7 +263,7 @@ mod tests {
         assert_eq!(
             report_lines(&rows, "v0.1.2"),
             vec![
-                "Doctor · setup checkup · workspace-status v0.1.2",
+                "Doctor · setup checkup · my-workspace-status v0.1.2",
                 "1 ok · 2 warn · 1 fail · 1 unknown",
                 "",
                 "TERMINAL",
@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(
             report_lines(&[], "v1"),
             vec![
-                "Doctor · setup checkup · workspace-status v1",
+                "Doctor · setup checkup · my-workspace-status v1",
                 "0 ok · 0 warn · 0 fail · 0 unknown",
             ]
         );

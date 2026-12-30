@@ -112,7 +112,7 @@ impl UnsavedStore {
 #[derive(Clone, Debug)]
 pub(crate) struct StoreSync<K, V> {
     /// The bucket as last loaded or saved. A save writes only the delta
-    /// from it to the store, so entries another `ws` process saved survive.
+    /// from it to the store, so entries another `myws` process saved survive.
     baseline: BTreeMap<K, V>,
     /// The store a running save sent, and the ack it shows on success.
     inflight: Option<(BTreeMap<K, V>, Option<String>)>,

@@ -1,10 +1,10 @@
 //! CI guard for the side-by-side dev install (`scripts/install-dev.sh`).
 //!
-//! The dev install must never write or remove the released names (`ws`,
+//! The dev install must never write or remove the released names (`myws`, `ws`,
 //! `workspace-status`, `workspace-status-update`). It must stamp the build
 //! with `WS_STATUS_DEV_BUILD` and build into its own target dir so the dev
 //! marker never leaks into `target/release`. The released `[[bin]]` names
-//! stay exactly `workspace-status` and `ws`.
+//! stay exactly `workspace-status`, `myws` and `ws`.
 
 const INSTALL_DEV_SH: &str = include_str!("../../../scripts/install-dev.sh");
 const CARGO_TOML: &str = include_str!("../Cargo.toml");
@@ -52,7 +52,7 @@ fn install_dev_only_names_dev_targets() {
     assert_eq!(
         names,
         [
-            "ws-dev",
+            "myws-dev",
             "workspace-status-dev",
             "workspace-status-update-dev"
         ]
@@ -64,7 +64,7 @@ fn install_dev_only_names_dev_targets() {
         if line.starts_with('#') || line.starts_with("echo") {
             continue;
         }
-        for released in ["ws", "workspace-status", "workspace-status-update"] {
+        for released in ["myws", "ws", "workspace-status", "workspace-status-update"] {
             assert!(
                 !line.contains(&format!("$bin_dir/{released}\""))
                     && !line.contains(&format!("$bin_dir/{released} ")),
@@ -114,7 +114,7 @@ fn install_dev_stamps_marker_and_uses_separate_target_dir() {
 
 #[test]
 fn released_bin_names_are_unchanged() {
-    assert_eq!(bin_names(CARGO_TOML), ["workspace-status", "ws"]);
+    assert_eq!(bin_names(CARGO_TOML), ["workspace-status", "myws", "ws"]);
 }
 
 #[test]

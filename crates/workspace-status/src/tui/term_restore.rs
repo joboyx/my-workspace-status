@@ -1,5 +1,5 @@
 //! Give the terminal back when an exit signal (`SIGINT`, `SIGTERM`,
-//! `SIGHUP`) ends `ws` while the TUI owns it, or while the `ws doctor`
+//! `SIGHUP`) ends `myws` while the TUI owns it, or while the `myws doctor`
 //! capability query holds raw mode ([`restore_query_modes_from_signal`]).
 //!
 //! The git exit-signal handler (`git::stop_git_on_exit_signals`) calls
@@ -42,7 +42,7 @@ struct SavedModes {
 static SAVED_MODES: OnceLock<SavedModes> = OnceLock::new();
 
 /// Save the terminal modes for [`restore_from_signal`] and
-/// [`restore_query_modes_from_signal`]. `run_tui` and the `ws doctor`
+/// [`restore_query_modes_from_signal`]. `run_tui` and the `myws doctor`
 /// capability query call it just before raw mode.
 ///
 /// It reads them from the terminal crossterm puts in raw mode: stdin when
@@ -101,11 +101,11 @@ pub(super) fn restore_from_signal() {
     restore_saved_modes();
 }
 
-/// Set while the `ws doctor` capability query holds raw mode
+/// Set while the `myws doctor` capability query holds raw mode
 /// (`term_caps::query_capabilities`).
 pub(super) static QUERY_RAW_MODE: AtomicBool = AtomicBool::new(false);
 
-/// Leave the raw mode of the `ws doctor` capability query from an
+/// Leave the raw mode of the `myws doctor` capability query from an
 /// exit-signal handler: put back the modes [`save_terminal_modes`] saved.
 /// Async-signal-safe: one atomic and `tcsetattr(3)`.
 ///

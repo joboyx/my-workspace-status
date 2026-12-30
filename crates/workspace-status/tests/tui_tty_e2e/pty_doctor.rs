@@ -505,7 +505,7 @@ fn pty_doctor_cli_prints_the_terminal_answers_and_restores_the_terminal() {
         "{text}"
     );
     let report = &text[text
-        .find("Doctor · setup checkup · workspace-status v")
+        .find("Doctor · setup checkup · my-workspace-status v")
         .expect("head")..];
     let summary = report.lines().nth(1).expect("summary line");
     assert!(has_summary(summary), "summary {summary:?}:\n{text}");

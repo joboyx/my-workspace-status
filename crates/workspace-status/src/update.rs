@@ -61,7 +61,7 @@ pub(crate) fn updater_name(dev_build: bool) -> &'static str {
     }
 }
 
-/// File name of the updater next to `ws` / `workspace-status` (or the `-dev`
+/// File name of the updater next to `myws` / `workspace-status` (or the `-dev`
 /// pair when `dev_build`).
 pub(crate) fn updater_file_name(dev_build: bool) -> String {
     let name = updater_name(dev_build);
@@ -85,7 +85,7 @@ fn updater_command(current_exe: &Path, dev_build: bool) -> Command {
     }
 }
 
-/// `ws --update`: print newer GitHub Release notes, run the updater, and
+/// `myws --update`: print newer GitHub Release notes, run the updater, and
 /// start the new version when one was installed.
 ///
 /// `args` is the full process argv ([`env::args_os`]). A dev build skips the
@@ -340,7 +340,7 @@ mod tests {
     #[test]
     fn sibling_updater_finds_file_next_to_exe() {
         let dir = temp_dir();
-        let exe = dir.join("ws");
+        let exe = dir.join("myws");
         fs::write(&exe, b"").unwrap();
         let sidecar = dir.join(updater_file_name(false));
         fs::write(&sidecar, b"").unwrap();
@@ -354,7 +354,7 @@ mod tests {
     #[test]
     fn sibling_updater_none_without_sidecar() {
         let dir = temp_dir();
-        let exe = dir.join("ws");
+        let exe = dir.join("myws");
         fs::write(&exe, b"").unwrap();
         assert_eq!(sibling_updater(&exe, false), None);
         let _ = fs::remove_dir_all(dir);
@@ -378,7 +378,7 @@ mod tests {
     #[test]
     fn dev_sibling_updater_ignores_release_sidecar() {
         let dir = temp_dir();
-        let exe = dir.join("ws-dev");
+        let exe = dir.join("myws-dev");
         fs::write(&exe, b"").unwrap();
         fs::write(dir.join(updater_file_name(false)), b"").unwrap();
         assert_eq!(sibling_updater(&exe, true), None);
@@ -389,7 +389,7 @@ mod tests {
     }
 
     fn os_args(args: &[&str]) -> Vec<OsString> {
-        std::iter::once("ws")
+        std::iter::once("myws")
             .chain(args.iter().copied())
             .map(OsString::from)
             .collect()

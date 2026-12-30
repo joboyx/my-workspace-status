@@ -13,10 +13,6 @@ fn bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_workspace-status"))
 }
 
-fn ws_bin() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_ws"))
-}
-
 fn git(cwd: &Path, args: &[&str]) {
     let mut cmd = Command::new("git");
     cmd.args(args).current_dir(cwd);
@@ -295,20 +291,48 @@ fn named_filter_includes_hidden_and_unknown_exits() {
     let _ = fs::remove_dir_all(root);
 }
 
+/// Every installed name runs the app. Only the old `ws` says to use `myws`,
+/// on stderr, so its `--json` stdout stays one JSON document.
 #[test]
-fn ws_alias_runs_same_binary() {
+fn every_installed_name_prints_the_snapshot_and_only_ws_points_to_myws() {
     let (root, workspace) = fixture();
-    let mut cmd = Command::new(ws_bin());
-    cmd.args(["--json"])
-        .current_dir(&workspace)
-        .env("TERM", "dumb")
-        .env_remove("WS_STATUS_WORKSPACE")
-        .env("XDG_CONFIG_HOME", user_config_home(&workspace));
-    let out = cmd.output().unwrap();
-    assert!(out.status.success());
-    let snapshot: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(snapshot["version"], 2);
+    for (bin, stderr) in [
+        (env!("CARGO_BIN_EXE_myws"), ""),
+        (env!("CARGO_BIN_EXE_workspace-status"), ""),
+        (
+            env!("CARGO_BIN_EXE_ws"),
+            "ws is now myws. ws still works for now; a later release removes it.\n",
+        ),
+    ] {
+        let out = Command::new(bin)
+            .args(["--json"])
+            .current_dir(&workspace)
+            .env("TERM", "dumb")
+            .env_remove("WS_STATUS_WORKSPACE")
+            .env("XDG_CONFIG_HOME", user_config_home(&workspace))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{bin}");
+        let snapshot: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(snapshot["version"], 2, "{bin}");
+        assert_eq!(String::from_utf8_lossy(&out.stderr), stderr, "{bin}");
+    }
     let _ = fs::remove_dir_all(root);
+}
+
+/// The help and the version name the command `myws`, also when an old name
+/// started the program.
+#[test]
+fn help_and_version_name_the_command_myws() {
+    for bin in [env!("CARGO_BIN_EXE_myws"), env!("CARGO_BIN_EXE_ws")] {
+        let stdout = |arg: &str| {
+            let out = Command::new(bin).arg(arg).output().unwrap();
+            assert!(out.status.success(), "{bin} {arg}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        assert!(stdout("--help").contains("Usage: myws "), "{bin}");
+        assert!(stdout("--version").starts_with("myws "), "{bin}");
+    }
 }
 
 #[test]

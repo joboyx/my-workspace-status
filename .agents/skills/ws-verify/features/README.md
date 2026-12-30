@@ -11,13 +11,13 @@ One file per feature. Each file lists recipes with steps, the screen text to exp
 | 5 | [tree-focus](tree-focus.md) | Tree focus query: `*` feature focus (chip, `k/n wt`, outside row) and toggle, typed query with live preview and `Esc` restore, the four `Focus: …` palette rows, repo focus, the outside row opened, workspace-row `f` on the focused set, the focus restored on relaunch | `wsctl` |
 | 6 | [hidden-repos](hidden-repos.md) | `.` shows and hides the hidden `notes` repo, saved per workspace root and restored on relaunch | `wsctl` |
 | 7 | [help-overlay](help-overlay.md) | `?` opens the key overlay over the panes, `Esc` closes it | `wsctl` |
-| 8 | [doctor](doctor.md) | `Doctor: setup checkup` from the palette: the four-count head, the terminal capability rows inside tmux (answered or unknown, never fail), the live wheel row (wheel → ok, Down arrow → warn, reset on a new open), `ws doctor` text report and exit 0 | `wsctl`, `wsctl run`, driver `mouse wheel` |
+| 8 | [doctor](doctor.md) | `Doctor: setup checkup` from the palette: the four-count head, the terminal capability rows inside tmux (answered or unknown, never fail), the live wheel row (wheel → ok, Down arrow → warn, reset on a new open), `myws doctor` text report and exit 0 | `wsctl`, `wsctl run`, driver `mouse wheel` |
 | 9 | [json-snapshot](json-snapshot.md) | `--json` and `--plain` of the fixture, run headless with the run's isolation; the refused flags | `wsctl run` |
 | 10 | [tree-and-graph](tree-and-graph.md) | PR badges in the tree and the graph pane, the glyph column at wide and narrow widths, the graph chip | `scripts/verify-tui.sh` (fake forge) |
 | 11 | [pr-status](pr-status.md) | PR badge states on both forges, `gx` and `gc`, a scripted transition, a failing CLI, the lookup outage, the stack position, live recipe | `scripts/verify-tui.sh` (fake forge, live) |
 | 12 | [popovers](popovers.md) | The PR popover and the commit popovers by mouse hover and click | `scripts/verify-tui.sh` (fake forge, mouse) |
 | 13 | [prs-tab](prs-tab.md) | The PRs tab (`gp`): groups, detail, folds, actions, narrow layout, outage, empty state, stacked PR chains | `scripts/verify-tui.sh` (fake forge) |
-| 14 | [update](update.md) | The three update entry paths (`ws --update`, the startup prompt `y`, `ws-dev --update`): a new install starts the new version with the same args minus `--update`; no install prints and exits, or opens the current TUI after the prompt | `scripts/verify-tui.sh update` (fake updater) |
+| 14 | [update](update.md) | The three update entry paths (`myws --update`, the startup prompt `y`, `myws-dev --update`): a new install starts the new version with the same args minus `--update`; no install prints and exits, or opens the current TUI after the prompt | `scripts/verify-tui.sh update` (fake updater) |
 | 15 | [live-refresh](live-refresh.md) | The automatic live refresh with no key pressed: an outside edit shows, an outside commit shows, a write that git ignores starts no git process | `wsctl` (git wrapper) |
 | 16 | [multi-surface-journeys](multi-surface-journeys.md) | One user path across tree → diff → graph (`Tab`) → commit files → back | `wsctl` |
 

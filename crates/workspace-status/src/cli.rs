@@ -1,4 +1,4 @@
-//! Headless workspace-status CLI (`workspace-status` / `ws`).
+//! Headless my-workspace-status CLI (`myws`; also installed as `workspace-status` and `ws`).
 
 use std::collections::BTreeSet;
 use std::env;
@@ -32,9 +32,11 @@ fn cli_version_for(label: &str) -> String {
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "workspace-status",
+    name = "myws",
+    // The usage line too, whichever installed name started the program.
+    bin_name = "myws",
     version = CLI_VERSION.as_str(),
-    // `ws help` stays a repo filter, as before `doctor` came.
+    // `myws help` stays a repo filter, as before `doctor` came.
     disable_help_subcommand = true,
     about = "Workspace git status. TUI on a TTY. --plain / --json for agents.",
     long_about = "Display git repository status across repos in the workspace.\n\n\
@@ -53,12 +55,12 @@ version opens the TUI.\n\n\
 --update prints GitHub Release notes for versions newer than this install,\n\
 then runs the cargo-dist updater (workspace-status-update). After a new\n\
 install it starts the new version with the same arguments minus --update,\n\
-so `ws --update` alone opens the TUI in the current folder. When nothing\n\
+so `myws --update` alone opens the TUI in the current folder. When nothing\n\
 new was installed (already current, network error, installer failure),\n\
 it prints the updater's result and exits with the updater's exit code.\n\
 The --update run itself does not open the TUI or apply repo filters. A dev\n\
 build (scripts/install-dev.sh) instead rebuilds and reinstalls its checkout.\n\n\
-`ws doctor` prints the Doctor setup checkup as plain text to paste, and\n\
+`myws doctor` prints the Doctor setup checkup as plain text to paste, and\n\
 exits 1 when a row fails (0 otherwise). It asks the terminal for its\n\
 capabilities only when stdin and stdout are both a TTY. To filter a repo\n\
 named doctor, pass ./doctor."
@@ -235,7 +237,7 @@ pub fn cli_main() -> ExitCode {
         return run_self_update(&args);
     }
     // Git runs in its own process group, out of reach of a terminal signal:
-    // make SIGINT / SIGTERM / SIGHUP stop it before ws exits.
+    // make SIGINT / SIGTERM / SIGHUP stop it before `myws` exits.
     #[cfg(unix)]
     crate::git::stop_git_on_exit_signals();
     let cwd = match env::current_dir() {
@@ -470,7 +472,7 @@ mod tests {
     }
 
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
-        parse_cli(std::iter::once("ws").chain(args.iter().copied()))
+        parse_cli(std::iter::once("myws").chain(args.iter().copied()))
     }
 
     #[test]

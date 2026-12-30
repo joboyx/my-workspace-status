@@ -8,7 +8,7 @@
 //!
 //! 1. **Env token.** A non-empty `GH_TOKEN` / `GITHUB_TOKEN` (github.com and
 //!    `*.ghe.com`) or `GH_ENTERPRISE_TOKEN` / `GITHUB_ENTERPRISE_TOKEN`
-//!    (other hosts) in the environment of `ws`: the call runs as is, with no
+//!    (other hosts) in the environment of `myws`: the call runs as is, with no
 //!    account listing, retry, or token ([`EnvTokens`]).
 //! 2. **Fallback.** The call runs as the active account. When that fails
 //!    because the account cannot see the repository ([`cannot_see_repo`]),
@@ -94,7 +94,7 @@ pub fn token_env_var(host: &str) -> &'static str {
 }
 
 /// Which `gh` token env vars are set, non-empty, in the environment of
-/// `ws`. A set token makes `gh` ignore its stored logins, so the account
+/// `myws`. A set token makes `gh` ignore its stored logins, so the account
 /// logic stays off for the hosts it covers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EnvTokens {
@@ -245,7 +245,7 @@ pub fn no_account_reason(path: &str, tried: &[String]) -> String {
 /// and a logout takes effect at once.
 #[derive(Default)]
 pub struct PrAccounts {
-    /// Token env vars set in the environment of `ws`.
+    /// Token env vars set in the environment of `myws`.
     env_tokens: EnvTokens,
     /// UI-state file that persists the cache; `None` keeps it in memory.
     store: Option<PathBuf>,

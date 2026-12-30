@@ -133,10 +133,10 @@ pub(crate) fn startup_check_enabled(dev_build: Option<&str>, enabled: bool) -> b
     dev_build.is_none() && enabled
 }
 
-/// Startup prompt: `workspace-status 0.1.19 → 0.1.20 available. Update? [y/N] `.
+/// Startup prompt: `my-workspace-status 0.1.19 → 0.1.20 available. Update? [y/N] `.
 pub fn update_prompt(current: &str, latest_tag: &str) -> String {
     let latest = latest_tag.trim().trim_start_matches(['v', 'V']);
-    format!("workspace-status {current} → {latest} {UPDATE_PROMPT_SUFFIX}")
+    format!("my-workspace-status {current} → {latest} {UPDATE_PROMPT_SUFFIX}")
 }
 
 /// TUI-startup check using the real clock, store, GitHub fetch, and stdin.
@@ -783,7 +783,7 @@ mod tests {
     fn prompt_names_both_versions_and_defaults_to_no() {
         assert_eq!(
             update_prompt("0.1.19", "v0.1.20"),
-            "workspace-status 0.1.19 → 0.1.20 available. Update? [y/N] "
+            "my-workspace-status 0.1.19 → 0.1.20 available. Update? [y/N] "
         );
         assert!(update_prompt("0.1.19", "0.1.20").ends_with(UPDATE_PROMPT_SUFFIX));
     }
@@ -807,7 +807,7 @@ mod tests {
         assert_eq!(offer, StartupUpdateOffer::Continue);
         assert_eq!(
             seen.borrow().as_str(),
-            "workspace-status 0.1.19 → 0.1.20 available. Update? [y/N] "
+            "my-workspace-status 0.1.19 → 0.1.20 available. Update? [y/N] "
         );
         let _ = fs::remove_file(&path);
     }

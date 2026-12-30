@@ -76,8 +76,8 @@ usage: scripts/verify-tui.sh <command> ...
                                  run of its own, with a fake updater and a fake
                                  curl beside a copy of the binary; print one
                                  PASS / FAIL line per case; exit 1 on a FAIL.
-                                 entry: cli (ws --update -a), prompt (ws -a,
-                                 answer y), dev (ws-dev --update -a, dev build in
+                                 entry: cli (myws --update -a), prompt (myws -a,
+                                 answer y), dev (myws-dev --update -a, dev build in
                                  target/verify-dev); outcome: install, current,
                                  fail
 
@@ -699,9 +699,9 @@ cmd_cli() {
 # PASS / FAIL line. It is the one command that runs an updater, and only a fake
 # one beside a copy of the binary (cli refuses --update):
 #
-#   entry    cli      ws --update -a
-#            prompt   ws -a on a TTY with no update-check store; answers y Enter
-#            dev      ws-dev --update -a, a dev-marked build (it never prompts)
+#   entry    cli      myws --update -a
+#            prompt   myws -a on a TTY with no update-check store; answers y Enter
+#            dev      myws-dev --update -a, a dev-marked build (it never prompts)
 #   outcome  install  the updater swaps the app for a "new version" that logs
 #                     its args and cwd to update/new-app.log, then runs an
 #                     untouched copy of the same binary
@@ -709,7 +709,7 @@ cmd_cli() {
 #            fail     the updater prints "network error" to stderr and exits 1
 UPDATE_ENTRIES=(cli prompt dev)
 UPDATE_OUTCOMES=(install current fail)
-# PATH after the run's bin/: system dirs only, so no installed ws, updater,
+# PATH after the run's bin/: system dirs only, so no installed myws, updater,
 # ~/.local/bin or ~/.cargo/bin can answer.
 UPDATE_SYSTEM_PATH=/usr/bin:/bin:/usr/sbin:/sbin
 # The fixture cwd holds a space, so a relaunch must keep the cwd intact.
@@ -728,22 +728,22 @@ needs_build() {
 }
 
 # update_source ENTRY: print the binary a case copies, built first when stale.
-# dev: the dev-marked ws in target/verify-dev; else the checkout's ws. The
+# dev: the dev-marked myws in target/verify-dev; else the checkout's myws. The
 # caller runs it in $(...), where errexit is off, so each build has its own
 # `|| die`: a failed build must not leave an older binary to test.
 update_source() {
   local bin
   if [[ "$1" == dev ]]; then
-    bin="$DEV_TARGET/debug/ws"
+    bin="$DEV_TARGET/debug/myws"
     if needs_build "$bin"; then
-      echo "verify-tui: building the dev-marked ws into $DEV_TARGET (slow the first time)" >&2
+      echo "verify-tui: building the dev-marked myws into $DEV_TARGET (slow the first time)" >&2
       (cd "$REPO_ROOT" && WS_STATUS_DEV_BUILD=verify CARGO_TARGET_DIR="$DEV_TARGET" cargo build --locked -p workspace-status) >&2 ||
         die "cargo build failed for $bin"
     fi
   else
-    bin="$(dirname "$(binary_path)")/ws"
+    bin="$(dirname "$(binary_path)")/myws"
     if needs_build "$bin"; then
-      (cd "$REPO_ROOT" && cargo build -p workspace-status --bin ws) >&2 ||
+      (cd "$REPO_ROOT" && cargo build -p workspace-status --bin myws) >&2 ||
         die "cargo build failed for $bin"
     fi
   fi
@@ -753,12 +753,12 @@ update_source() {
 
 # update_fakes ENTRY OUTCOME SRC: bin/ gets a copy of SRC as the app, the fake
 # updater for OUTCOME and a fake curl; next/ gets the untouched copy that the
-# "new version" runs. Sets UPDATE_APP (ws, or ws-dev for dev).
+# "new version" runs. Sets UPDATE_APP (myws, or myws-dev for dev).
 update_fakes() {
   local outcome="$2" src="$3" updater="workspace-status-update"
-  UPDATE_APP=ws
+  UPDATE_APP=myws
   if [[ "$1" == dev ]]; then
-    UPDATE_APP=ws-dev
+    UPDATE_APP=myws-dev
     updater="workspace-status-update-dev"
   fi
   mkdir -p "$RUN_DIR/bin" "$RUN_DIR/next" "$RUN_DIR/update"

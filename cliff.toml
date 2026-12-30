@@ -1,4 +1,4 @@
-# git-cliff configuration for GitHub Release notes and `ws --update`.
+# git-cliff configuration for GitHub Release notes and `myws --update`.
 # https://git-cliff.org/docs/configuration
 #
 # The Release workflow runs `git-cliff --current --strip header` and prepends

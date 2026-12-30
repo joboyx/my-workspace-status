@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-<title>workspace-status (ws)</title>
+<title>my-workspace-status (myws)</title>
 <!-- Slate theme (the launch default): surface #11151b, border_dim #2b3442, muted #8a94a3, added #78c48d, deleted #e27a7a. -->
 <rect x="4" y="4" width="120" height="120" rx="26" fill="#11151b"/>
 <rect x="5" y="5" width="118" height="118" rx="25" fill="none" stroke="#2b3442" stroke-width="2"/>

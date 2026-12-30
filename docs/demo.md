@@ -61,7 +61,7 @@ Both go away when DEST is wiped.
 
     cd tmp/demo-workspace
     unset NO_COLOR FORCE_COLOR
-    WS_STATUS_WATCH_MS=0 WS_STATUS_FETCH_MS=0 workspace-status
+    WS_STATUS_WATCH_MS=0 WS_STATUS_FETCH_MS=0 myws
 
 - Theme: default Slate, background `paint` (flat painted panes). Do not pick a `Theme:` row in the command palette. To show another theme, use `WS_STATUS_STILLS_THEME` (see above).
 - Font: `MesloLGS NF` 13 (romkatv/powerlevel10k-media). Do not set `WS_STATUS_GLYPHS=ascii` when that font is present. Set it only if the font is missing. Do not use MesloLGM Nerd Font Mono — it letter-spaces in xfce4-terminal (VTE sizes cells off the widest Nerd glyph).

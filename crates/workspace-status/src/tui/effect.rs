@@ -1390,7 +1390,7 @@ impl Interpreter {
         self.after_change(state);
     }
 
-    /// Run the scheduled background fetch tick unless another `ws` instance
+    /// Run the scheduled background fetch tick unless another `myws` instance
     /// in this workspace runs it.
     ///
     /// `fetch_ms == 0` and a claim this instance already holds skip it. Else

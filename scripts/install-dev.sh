@@ -2,9 +2,9 @@
 # Build this checkout and install it side by side with the released binaries.
 #
 # Usage:
-#   scripts/install-dev.sh              build and install ws-dev, workspace-status-dev,
+#   scripts/install-dev.sh              build and install myws-dev, workspace-status-dev,
 #                                       and workspace-status-update-dev
-#   scripts/install-dev.sh --uninstall  remove only those three -dev names
+#   scripts/install-dev.sh --uninstall  remove only the -dev names
 #   scripts/install-dev.sh -h | --help  print this help
 #
 # Environment:
@@ -13,10 +13,11 @@
 #   CARGO_BUILD_JOBS   respected when exported by the caller
 #
 # The build sets WS_STATUS_DEV_BUILD to the short git sha (+ "-dirty"), so
-# `ws-dev --version` shows it, the TUI skips the release update prompt, and
-# `ws-dev --update` runs workspace-status-update-dev, which re-runs this script.
-# The released ws, workspace-status, and workspace-status-update are never
-# written or removed.
+# `myws-dev --version` shows it, the TUI skips the release update prompt, and
+# `myws-dev --update` runs workspace-status-update-dev, which re-runs this script.
+# The released myws, ws, workspace-status, and workspace-status-update are
+# never written or removed. A ws-dev from before the rename to myws-dev is
+# removed, so a stale build does not stay on PATH.
 set -euo pipefail
 
 script_path=$(readlink -f -- "${BASH_SOURCE[0]}")
@@ -27,7 +28,9 @@ target_dir="${WS_DEV_TARGET_DIR:-$repo_root/target/dev-install}"
 # Every name this script writes or removes. Each must end in -dev. The
 # *-update-dev name is the update shim; every other name installs the release
 # binary of the same name without -dev.
-readonly DEV_NAMES=(ws-dev workspace-status-dev workspace-status-update-dev)
+readonly DEV_NAMES=(myws-dev workspace-status-dev workspace-status-update-dev)
+# Legacy: the name of myws-dev before the rename. Only removed, never written.
+readonly OLD_DEV_NAMES=(ws-dev)
 
 usage() {
   sed -n '2,/^set -euo pipefail$/p' "$script_path" | sed -e '$d' -e 's/^# \{0,1\}//'
@@ -35,7 +38,7 @@ usage() {
 
 guard_dev_names() {
   local name
-  for name in "${DEV_NAMES[@]}"; do
+  for name in "${DEV_NAMES[@]}" "${OLD_DEV_NAMES[@]}"; do
     if [[ "$name" != *-dev ]]; then
       echo "install-dev.sh: refusing non-dev target name: $name" >&2
       exit 1
@@ -43,12 +46,16 @@ guard_dev_names() {
   done
 }
 
-uninstall() {
+remove_names() {
   local name
-  for name in "${DEV_NAMES[@]}"; do
+  for name in "$@"; do
     rm -f -- "${bin_dir:?}/$name"
   done
-  echo "Removed ${DEV_NAMES[*]} from $bin_dir. Released ws is untouched."
+}
+
+uninstall() {
+  remove_names "${DEV_NAMES[@]}" "${OLD_DEV_NAMES[@]}"
+  echo "Removed ${DEV_NAMES[*]} from $bin_dir. Released myws is untouched."
 }
 
 dev_marker() {
@@ -89,6 +96,7 @@ EOF
     esac
   done
   rm -f -- "$shim_tmp"
+  remove_names "${OLD_DEV_NAMES[@]}"
 
   echo
   echo "Installed:"
@@ -98,7 +106,7 @@ EOF
   echo
   "$bin_dir/${DEV_NAMES[0]}" --version
   echo
-  echo "Run 'hash -r' if your shell cached an old path. Released ws is untouched."
+  echo "Run 'hash -r' if your shell cached an old path. Released myws is untouched."
 }
 
 guard_dev_names

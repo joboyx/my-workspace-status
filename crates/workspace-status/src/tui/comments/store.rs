@@ -466,7 +466,7 @@ pub fn load_comment_store(file_path: &Path, workspace_id: &str) -> CommentStore 
 /// the bucket now. Under the lock, save reads the bucket on disk (the
 /// `__legacy__` map when the bucket is missing, like load) and applies
 /// only the delta from `baseline` to `store`: keys this session removed are
-/// removed, keys it added or edited are written, and keys another `ws`
+/// removed, keys it added or edited are written, and keys another `myws`
 /// process added or edited since `baseline` stay. The caller makes the
 /// returned bucket its new `store` and `baseline`, so it also picks up the
 /// other process's comments.

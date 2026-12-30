@@ -13,6 +13,11 @@ name = "workspace-status"
 path = "src/bin/workspace-status.rs"
 
 [[bin]]
+name = "myws"
+path = "src/bin/myws.rs"
+
+# The old short name: runs the app and says to use `myws`.
+[[bin]]
 name = "ws"
 path = "src/bin/ws.rs"
 

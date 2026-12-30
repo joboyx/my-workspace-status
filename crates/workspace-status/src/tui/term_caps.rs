@@ -17,7 +17,7 @@
 //! TUI writes [`QUERY`] from its draw path (`tui/event_loop.rs`), gets the
 //! replies from its input thread, and keeps the query state in the open
 //! Doctor (`tui/state/doctor.rs`). [`query_capabilities`] is the blocking
-//! form for the `ws doctor` CLI only: the TUI must not call it (it reads
+//! form for the `myws doctor` CLI only: the TUI must not call it (it reads
 //! stdin with a wait).
 
 use std::collections::BTreeMap;
@@ -313,7 +313,7 @@ pub(crate) fn capability_checks(caps: &TermCaps, os: Os, in_tmux: bool) -> Vec<C
 /// and then the capability rows of `caps` ([`capability_checks`]). Pure.
 ///
 /// Paint, the cursor clamp, and the `y` copy of the TUI all read this list,
-/// and the `ws doctor` CLI prints it (with [`WheelRow::TuiOnly`]). With no
+/// and the `myws doctor` CLI prints it (with [`WheelRow::TuiOnly`]). With no
 /// `Mouse` row the inserted rows go after the last TERMINAL row, and with
 /// no TERMINAL row first.
 pub(crate) fn doctor_rows(
@@ -350,7 +350,7 @@ fn row_names() -> impl Iterator<Item = &'static str> {
         .chain([KITTY_ROW, BACKGROUND_ROW])
 }
 
-/// Send [`QUERY`] and wait for the replies. For the `ws doctor` CLI only;
+/// Send [`QUERY`] and wait for the replies. For the `myws doctor` CLI only;
 /// the TUI sends the query from its draw path and reads the replies on its
 /// input thread.
 ///
@@ -814,7 +814,7 @@ mod tests {
         assert_eq!(rows[8].name, "Mouse");
     }
 
-    /// The `ws doctor` form: the wheel row says the test needs the TUI,
+    /// The `myws doctor` form: the wheel row says the test needs the TUI,
     /// at the same place in the list.
     #[test]
     fn doctor_rows_tui_only_wheel_row_needs_the_tui() {

@@ -8,7 +8,7 @@ use crate::support::{tree_has, WAIT};
 /// Leave the alternate screen (`CSI ? 1049 l`).
 const LEAVE_ALT_SCREEN: &[u8] = b"\x1b[?1049l";
 
-/// `SIGTERM` to a running TUI gives the terminal back before `ws` dies:
+/// `SIGTERM` to a running TUI gives the terminal back before `myws` dies:
 /// the child leaves the alternate screen, turns mouse capture off, shows
 /// the cursor, and leaves raw mode.
 ///
