@@ -1,4 +1,4 @@
-//! Ratatui TUI for `workspace-status` / `ws`.
+//! Ratatui TUI for my-workspace-status (`myws`).
 //!
 //! Opens when stdout is a TTY (or `-i` / `--tui`) and the user did not pass
 //! `--plain`, `--json`, `-v`, `-p`, or `-d`.
@@ -84,7 +84,7 @@ pub use app::{collect_full_snapshot, run_tui, LaunchCollect, RefreshSeed, TuiOpt
 pub use keys::InputMode;
 
 /// Mouse capture when the TUI starts: on, until `m` turns it off. The
-/// `ws doctor` CLI reports its Mouse row with this start state.
+/// `myws doctor` CLI reports its Mouse row with this start state.
 pub(crate) const MOUSE_CAPTURE_AT_START: bool = true;
 /// Test-only path for the `crate::testutil` paint fixture; `render` is private.
 #[cfg(test)]

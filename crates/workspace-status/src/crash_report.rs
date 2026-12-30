@@ -2,7 +2,7 @@
 //!
 //! A release build prints only the panic message and the location in the
 //! standard library (for example `alloc/src/slice.rs`), which does not name
-//! the `ws` code that failed. The footer adds the version, the platform, the
+//! the `myws` code that failed. The footer adds the version, the platform, the
 //! terminal size and a backtrace, so one paste of the crash output is enough
 //! to start a bug report.
 

@@ -35,7 +35,7 @@ use crate::settings::Settings;
 use crate::update_check::check_update_check_store_bytes;
 
 /// Title of the report: the TUI dialog title, and the start of the first
-/// `ws doctor` line.
+/// `myws doctor` line.
 pub(crate) const DOCTOR_TITLE: &str = "Doctor · setup checkup";
 
 /// Operating system family the checks target.
@@ -113,7 +113,7 @@ pub enum CheckGroup {
 
 impl CheckGroup {
     /// Section header above the group's rows, in the TUI dialog and in the
-    /// `ws doctor` text: `TERMINAL`, `TOOLS`, or `FILES`.
+    /// `myws doctor` text: `TERMINAL`, `TOOLS`, or `FILES`.
     pub fn title(self) -> &'static str {
         match self {
             CheckGroup::Terminal => "TERMINAL",
@@ -265,7 +265,7 @@ pub struct Probe {
     /// Commands found on `PATH` (or as a path), by the name the app runs.
     pub on_path: BTreeSet<String>,
     /// Terminal `(columns, rows)`; `None` when stdout is not a terminal
-    /// (the `ws doctor` CLI piped to a file or a pager).
+    /// (the `myws doctor` CLI piped to a file or a pager).
     pub term_size: Option<(u16, u16)>,
     /// ASCII glyphs instead of Nerd Font glyphs (resolved setting).
     pub ascii: bool,
@@ -641,7 +641,7 @@ fn nerd_font(p: &Probe) -> Check {
     .map(|kind| kind.glyph(false))
     .join(" ");
     let why = format!(
-        "Nerd Font glyphs on; ws cannot see the terminal font. Check these: {sample} — boxes or \
+        "Nerd Font glyphs on; myws cannot see the terminal font. Check these: {sample} — boxes or \
          ? mean no Nerd Font."
     );
     let fix = if p.var("TERM_PROGRAM") == Some("vscode") {
@@ -866,7 +866,7 @@ pub(crate) enum WheelRow {
         /// Mouse capture is on (`m`), so the terminal can send wheel events.
         capture: bool,
     },
-    /// The `ws doctor` CLI: no live input, so the test needs the TUI.
+    /// The `myws doctor` CLI: no live input, so the test needs the TUI.
     TuiOnly,
 }
 
@@ -969,9 +969,9 @@ fn git(p: &Probe) -> Check {
             CheckGroup::Tools,
             NAME,
             CheckStatus::Warn,
-            format!("{path} is a Windows git.exe under WSL; ws should run the Linux git."),
+            format!("{path} is a Windows git.exe under WSL; myws should run the Linux git."),
             hint_copy(
-                "Point ws at the Linux git (install it first with sudo apt install git if \
+                "Point myws at the Linux git (install it first with sudo apt install git if \
                  /usr/bin/git is missing).",
                 "export WORKSPACE_STATUS_GIT=/usr/bin/git",
             ),
@@ -1220,7 +1220,7 @@ fn curl(p: &Probe) -> Option<Check> {
         CheckGroup::Tools,
         NAME,
         CheckStatus::Warn,
-        "The startup release check and ws --update notes need curl.",
+        "The startup release check and myws --update notes need curl.",
         fix,
     ))
 }
@@ -1263,7 +1263,7 @@ fn rust_toolchain(p: &Probe) -> Option<Check> {
         NAME,
         CheckStatus::Warn,
         format!(
-            "ws-dev --update rebuilds from source and needs rustc {}.{}+; {found}.",
+            "myws-dev --update rebuilds from source and needs rustc {}.{}+; {found}.",
             MIN_RUSTC.0, MIN_RUSTC.1
         ),
         hint_copy("Update the stable toolchain.", "rustup update stable"),
@@ -1449,7 +1449,7 @@ pub struct CollectInputs<'a> {
 /// Each URL is the one the branch pushes to ([`remote_url_for_branch`]). A
 /// detached or empty branch takes the first remote. Read-only git; it
 /// blocks, so call it on a worker thread. The TUI Doctor job and the
-/// `ws doctor` CLI both call it.
+/// `myws doctor` CLI both call it.
 pub(crate) fn remote_urls(checkouts: &[(PathBuf, String)]) -> Vec<String> {
     let mut urls: Vec<String> = Vec::new();
     for (dir, branch) in checkouts {

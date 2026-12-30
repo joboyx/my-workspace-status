@@ -111,7 +111,7 @@ fn strip_heredoc_bodies(src: &str) -> String {
 fn runs_a_binary_directly(src: &str) -> bool {
     src.lines().any(|line| {
         let first = line.split_whitespace().next().unwrap_or("");
-        matches!(first, "exec" | "workspace-status" | "ws")
+        matches!(first, "exec" | "workspace-status" | "myws" | "ws")
     })
 }
 
@@ -294,7 +294,7 @@ fn wsctl_spawn_problems(src: &str) -> Vec<String> {
         }
     }
     if runs_a_binary_directly(&code) {
-        problems.push("execs workspace-status / ws directly".to_string());
+        problems.push("execs workspace-status / myws / ws directly".to_string());
     }
     // Here-document bodies are skipped below, so they may only be printed.
     for line in code.lines() {
@@ -672,7 +672,7 @@ fn tty_spawn_paths_drop_parent_gh_tokens() {
 
 #[test]
 fn tty_spawn_paths_drop_parent_caps_query_timeout() {
-    // `ws doctor` reads WS_STATUS_CAPS_QUERY_TIMEOUT_MS as a test hook for
+    // `myws doctor` reads WS_STATUS_CAPS_QUERY_TIMEOUT_MS as a test hook for
     // its terminal wait. A parent value (left from a manual try) must not
     // stretch the wait of a test that leaves it unset; a test that wants a
     // long wait passes its own.
@@ -728,6 +728,7 @@ fn verify_driver_isolates_forge_theme_and_git() {
         "which workspace-status",
         "type -p workspace-status",
         "exec workspace-status",
+        "exec myws ",
         "exec ws ",
     ] {
         assert!(
@@ -795,6 +796,7 @@ fn verify_driver_update_runs_only_fakes_beside_copies() {
         ".local/bin",
         ".cargo/bin",
         "install-dev.sh",
+        "command -v myws",
         "command -v ws",
         "command -v workspace-status",
         " -j",
@@ -947,6 +949,7 @@ fn wsctl_spawn_guard_rejects_bad_snippets() {
         // The binary started directly.
         "exec \"$bin\"",
         "workspace-status --plain",
+        "myws -i",
         "ws -i",
         "\"$RUN_BIN\" --json",
         "  $RUN_BIN --json",

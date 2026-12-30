@@ -8,7 +8,7 @@
 
 With rustup installed, `scripts/agent-bootstrap.sh` does the rest: it installs the pinned toolchain with clippy and rustfmt, fetches crates, and builds the test binaries.
 
-End-user install of `workspace-status` / `ws` is the GitHub Release installer in the README.
+End-user install of my-workspace-status (`myws`) is the GitHub Release installer in the README.
 
 From a local clone:
 
@@ -19,7 +19,7 @@ cargo install --path crates/workspace-status --locked
 Or run without installing:
 
 ```bash
-cargo run -p workspace-status -- --plain
+cargo run -p workspace-status --bin myws -- --plain
 ```
 
 ## Checks

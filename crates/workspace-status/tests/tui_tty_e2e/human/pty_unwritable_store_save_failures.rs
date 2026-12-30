@@ -91,7 +91,7 @@ fn pty_semicolon_save_names_failure_when_unwritable() {
 
 /// Enter and the quit in one write (`q` back to the tree, then `q` twice)
 /// on an unwritable comment store: the save fails inside the quit flush,
-/// after the last frame. Once the terminal is restored, `ws` must name the
+/// after the last frame. Once the terminal is restored, `myws` must name the
 /// lost comment on stderr (the PTY), and still exit 0.
 #[test]
 fn pty_comment_save_failed_at_quit_is_named_on_stderr() {

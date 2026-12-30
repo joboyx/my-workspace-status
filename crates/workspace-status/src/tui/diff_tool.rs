@@ -120,7 +120,7 @@ impl ExtDiffTemps {
         let mut slot = lock(&self.dir);
         match &*slot {
             ExtDiffDir::Made(dir, id) if dir_id(dir) == Some(*id) => return Ok(dir.clone()),
-            ExtDiffDir::Closed => return Err("ws is exiting".into()),
+            ExtDiffDir::Closed => return Err("myws is exiting".into()),
             ExtDiffDir::Made(..) | ExtDiffDir::Unmade => {}
         }
         let dir = create_private_dir(parent, EXT_DIFF_DIR_PREFIX).map_err(|e| e.to_string())?;

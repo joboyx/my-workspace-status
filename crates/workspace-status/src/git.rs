@@ -1,6 +1,6 @@
 //! Git subprocess helpers. Prefer `/usr/bin/git` so WSL does not pick git.exe.
 //!
-//! Every git process `ws` starts must be built by [`git_process`] (the one
+//! Every git process `myws` starts must be built by [`git_process`] (the one
 //! constructor) and run by [`git_output`] (the one runner). The runner puts
 //! two bounds on each run, so a stalled network cannot hold a worker
 //! forever:
@@ -17,7 +17,7 @@
 //!   (git removes its lockfiles), `SIGKILL` two seconds later.
 //!
 //! Git leads its own process group, so a terminal `SIGINT` / `SIGHUP` does
-//! not reach it. `ws` ends running git itself on the way out:
+//! not reach it. `myws` ends running git itself on the way out:
 //! [`stop_running_git`] on TUI quit, and the handler from
 //! `stop_git_on_exit_signals` on `SIGINT` / `SIGTERM` / `SIGHUP`.
 
@@ -82,7 +82,7 @@ const GLOBAL_OPTIONS_WITH_VALUE: [&str; 5] =
 
 /// Config that [`git_process`] sets on every git run as `-c <key>=<value>`
 /// before the subcommand. `-c` beats every config file, so a user or
-/// repository setting cannot change text that `ws` parses or a patch it
+/// repository setting cannot change text that `myws` parses or a patch it
 /// applies:
 ///
 /// - `color.ui`, `color.diff`: `always` puts ANSI escapes into diff text.
@@ -154,16 +154,16 @@ pub fn resolve_git_binary(env_value: Option<&str>, config: Option<&Path>) -> Pat
     }
 }
 
-/// Build a git subprocess for `bin`, with the env every `ws` git spawn needs.
+/// Build a git subprocess for `bin`, with the env every `myws` git spawn needs.
 ///
 /// This is the one constructor for git processes. Run the result with
 /// [`git_output`] (never `output()` / `spawn()` directly), so the SSH and
 /// wall-clock deadlines apply to it.
 ///
 /// `GIT_OPTIONAL_LOCKS=0` stops git from taking `.git/index.lock` for
-/// background refreshes (git-status(1), "BACKGROUND REFRESH"). `ws` checks a
+/// background refreshes (git-status(1), "BACKGROUND REFRESH"). `myws` checks a
 /// repo right after another program changed it; without this, that check can
-/// collide with the program's next git command, or with a concurrent `ws`,
+/// collide with the program's next git command, or with a concurrent `myws`,
 /// and fail with `Unable to create '.git/index.lock': File exists`. The flag
 /// only skips *optional* locks — write commands still take the locks they
 /// need, so it is safe on every spawn, read or write.
@@ -367,7 +367,7 @@ fn wait_until(child: &mut Child, deadline: Instant) -> io::Result<Option<ExitSta
     }
 }
 
-/// Slots in [`RUNNING_GIT_GROUPS`]. `ws` caps parallel git work well below
+/// Slots in [`RUNNING_GIT_GROUPS`]. `myws` caps parallel git work well below
 /// this; a run that finds every slot taken still runs, unregistered.
 const MAX_TRACKED_GIT_GROUPS: usize = 256;
 
@@ -379,12 +379,12 @@ const MAX_TRACKED_GIT_GROUPS: usize = 256;
 static RUNNING_GIT_GROUPS: [AtomicI32; MAX_TRACKED_GIT_GROUPS] =
     [const { AtomicI32::new(0) }; MAX_TRACKED_GIT_GROUPS];
 
-/// Set once `ws` is exiting ([`stop_running_git`]). The runner then starts
+/// Set once `myws` is exiting ([`stop_running_git`]). The runner then starts
 /// no new git.
 static GIT_SHUTDOWN: AtomicBool = AtomicBool::new(false);
 
 /// How long git gets to exit after `SIGTERM` (at its time limit, or when
-/// `ws` exits) before its group gets `SIGKILL`. Git's `SIGTERM` handlers
+/// `myws` exits) before its group gets `SIGKILL`. Git's `SIGTERM` handlers
 /// remove the lockfiles they hold (`.git/index.lock`, ref locks); a
 /// `SIGKILL` leaves them behind and blocks every later write in that repo.
 /// Two seconds is plenty for that cleanup.
@@ -422,7 +422,7 @@ impl Drop for TrackedGroup {
     }
 }
 
-/// True once `ws` is exiting ([`stop_running_git`]): a child process that
+/// True once `myws` is exiting ([`stop_running_git`]): a child process that
 /// registers in [`RUNNING_GIT_GROUPS`] must not start.
 pub(crate) fn exiting() -> bool {
     GIT_SHUTDOWN.load(Ordering::SeqCst)
@@ -474,7 +474,7 @@ fn stop_child(child: &mut Child) {
 /// `SIGTERM` every group in `slots`, wait up to `grace` for those groups to
 /// leave their slots (their runs reap git and free them), then `SIGKILL`
 /// the ones still there. A group that registers after the `SIGTERM` pass
-/// is left alone: it is a run allowed while `ws` exits (an auto-stash
+/// is left alone: it is a run allowed while `myws` exits (an auto-stash
 /// restore), and a `SIGKILL` could cut it off halfway.
 fn stop_groups(slots: &[AtomicI32], grace: Duration) {
     let stopped: Vec<i32> = slots
@@ -503,13 +503,13 @@ fn stop_groups(slots: &[AtomicI32], grace: Duration) {
     }
 }
 
-/// Stop every git run in flight and refuse new ones: `ws` is exiting.
+/// Stop every git run in flight and refuse new ones: `myws` is exiting.
 ///
 /// Sets the shutdown flag (the runner then fails new runs with `git <sub>
-/// not started: ws is exiting`), sends `SIGTERM` to every registered git
+/// not started: myws is exiting`), sends `SIGTERM` to every registered git
 /// process group, waits up to two seconds for them to exit, then sends
 /// `SIGKILL` to what is left. Git runs in its own process group, so a
-/// terminal `SIGINT` / `SIGHUP` does not reach it; this is how `ws` ends
+/// terminal `SIGINT` / `SIGHUP` does not reach it; this is how `myws` ends
 /// its git on the way out. It sleeps, so it is not for a signal handler.
 /// On non-Unix targets it only sets the flag. The auto-stash pop after a
 /// stopped pull still runs ([`run_restoring_user_work`]), so the user's
@@ -577,18 +577,18 @@ fn check_may_start(exiting: bool, restores_user_work: bool, sub: Option<&str>) -
     if exiting && !restores_user_work {
         return Err(io::Error::new(
             io::ErrorKind::Interrupted,
-            format!("{} not started: ws is exiting", git_label(sub)),
+            format!("{} not started: myws is exiting", git_label(sub)),
         ));
     }
     Ok(())
 }
 
-/// Make `SIGINT`, `SIGTERM` and `SIGHUP` stop running git before `ws`
+/// Make `SIGINT`, `SIGTERM` and `SIGHUP` stop running git before `myws`
 /// dies. Call it once at CLI startup, never from tests.
 ///
 /// The handler sends `SIGTERM` to every registered git process group,
 /// calls the hook from [`set_exit_signal_hook`] (the TUI terminal restore),
-/// then restores the default action and raises the signal again, so `ws` exits
+/// then restores the default action and raises the signal again, so `myws` exits
 /// with the usual status. A signal whose handler is not the default (an
 /// ignored `SIGHUP` under `nohup`, say) is left alone.
 #[cfg(unix)]
@@ -608,7 +608,7 @@ pub(crate) fn stop_git_on_exit_signals() {
                 on_exit_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
             action.sa_flags = libc::SA_RESETHAND;
             // Block the other exit signals while the handler runs, so a
-            // second one cannot end `ws` part way through the terminal
+            // second one cannot end `myws` part way through the terminal
             // restore. They stay pending and arrive once it returns.
             libc::sigemptyset(&mut action.sa_mask);
             for blocked in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
@@ -625,7 +625,7 @@ pub(crate) fn stop_git_on_exit_signals() {
 static EXIT_SIGNAL_HOOK: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 
 /// Make the exit-signal handler call `hook` after it stops running git and
-/// before the signal ends `ws`. The TUI registers its terminal restore
+/// before the signal ends `myws`. The TUI registers its terminal restore
 /// here, so this module does not depend on the TUI. `hook` runs inside a
 /// signal handler: it must call only async-signal-safe functions (no
 /// allocation, no lock).
@@ -735,7 +735,7 @@ pub(crate) fn git_output(cmd: Command, stdin: Option<&[u8]>) -> io::Result<Outpu
 ///
 /// `Err` of kind `TimedOut` at `limit`, with the message `git <sub> timed
 /// out after <N>s`, plus `: the remote did not answer` for a remote run.
-/// `Err` of kind `Interrupted` (`git <sub> not started: ws is exiting`)
+/// `Err` of kind `Interrupted` (`git <sub> not started: myws is exiting`)
 /// once [`stop_running_git`] ran. When git exits but a process it started
 /// keeps stdout or stderr open, that process group is killed and the run
 /// returns git's own status.
@@ -760,7 +760,7 @@ static SPAWN_LOCK: Mutex<()> = Mutex::new(());
 
 /// The run behind [`git_output`] and [`git_output_within`]. `limit` `None`
 /// picks the limit from the argv. `restores_user_work` lets the run start
-/// while `ws` exits ([`check_may_start`]); the deadlines and the group
+/// while `myws` exits ([`check_may_start`]); the deadlines and the group
 /// registration apply all the same.
 fn run_bounded(
     mut cmd: Command,
@@ -926,7 +926,7 @@ fn run(args: &[&str], cwd: &Path) -> io::Result<Output> {
     out
 }
 
-/// Like [`run`], but the run starts even while `ws` exits. Only for git
+/// Like [`run`], but the run starts even while `myws` exits. Only for git
 /// that puts the user's work back (the auto-stash pop after a pull, and the
 /// `refs/stash` reads that decide it): a quit during the pull must not
 /// leave their changes in a stash entry. The time
@@ -1437,7 +1437,7 @@ pub fn pull_quiet_detailed(cwd: &Path) -> PullQuietResult {
 /// one, or a failed read keeps the auto-stash and says where it is. A pop
 /// that conflicts gives no note (the tree has conflict markers); a pop that
 /// fails for another reason, or cannot run, gives git's reason. Every git
-/// run here still starts while `ws` exits.
+/// run here still starts while `myws` exits.
 fn restore_auto_stash(cwd: &Path, entry: &str) -> (bool, Option<String>) {
     let short = entry.get(..12).unwrap_or(entry);
     let kept = |reason: String| {
@@ -1993,7 +1993,7 @@ struct StashPushed {
 /// saves nothing, and it can fail or be stopped after it saved an entry,
 /// so the exit code cannot say. This compares `refs/stash` before and
 /// after the push, whatever the push returned. The read after the push
-/// still starts while `ws` exits: a quit during or right after the push
+/// still starts while `myws` exits: a quit during or right after the push
 /// must not hide the entry from the caller that gives the work back.
 /// `Err` only when `refs/stash` could not be read before the push (the
 /// push did not run).

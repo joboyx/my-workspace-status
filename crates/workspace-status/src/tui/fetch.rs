@@ -14,9 +14,9 @@ use crate::snapshot::{checkout_is_hidden, WorkspaceSnapshot};
 
 use super::ops::OpTally;
 
-/// Outage toast text when the scheduled fetch of another `ws` instance in
+/// Outage toast text when the scheduled fetch of another `myws` instance in
 /// this workspace failed. Its shared record names no repo or reason.
-pub const OTHER_INSTANCE_FETCH_FAILED: &str = "git fetch: failed in another ws";
+pub const OTHER_INSTANCE_FETCH_FAILED: &str = "git fetch: failed in another myws";
 
 /// Outage toast text of a scheduled fetch wave that ended with `tally`:
 /// `git fetch (<repo>): <reason>` for the first failed repo, then

@@ -1,6 +1,6 @@
 //! Workspace-scoped claim and outcome record for the scheduled background fetch.
 //!
-//! Every `ws` instance in one workspace shares one scheduled background
+//! Every `myws` instance in one workspace shares one scheduled background
 //! fetch. An instance runs it only while it holds a non-blocking lock on a
 //! per-workspace claim file and the last background fetch for that workspace
 //! started at least its own interval ago (a failed one still counts). When

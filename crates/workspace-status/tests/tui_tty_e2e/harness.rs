@@ -491,7 +491,7 @@ impl PtySession {
         // WS_STATUS_TERM_PROGRESS would turn off the default-on progress.
         // An operator WS_STATUS_PR_POLL_MS would poll in a test that leaves
         // it unset; a test that wants polling passes it. An operator
-        // WS_STATUS_CAPS_QUERY_TIMEOUT_MS would change the `ws doctor`
+        // WS_STATUS_CAPS_QUERY_TIMEOUT_MS would change the `myws doctor`
         // wait; a test that wants another wait passes it.
         // `e` reads $VISUAL before $EDITOR, so an operator VISUAL would
         // outrank the stub EDITOR a test passes.

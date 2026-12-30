@@ -108,7 +108,7 @@ fn doctor_without_a_terminal_prints_unknown_rows_and_exits_zero() {
     assert!(!text.contains('\x1b'), "no escape codes:\n{text}");
     let lines: Vec<&str> = text.lines().collect();
     assert!(
-        lines[0].starts_with("Doctor · setup checkup · workspace-status v"),
+        lines[0].starts_with("Doctor · setup checkup · my-workspace-status v"),
         "{text}"
     );
     let counts: Vec<&str> = lines[1].split(" · ").collect();

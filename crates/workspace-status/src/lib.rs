@@ -2,7 +2,7 @@
 
 /// Cargo package version compiled into this crate (`CARGO_PKG_VERSION`).
 ///
-/// Same string `ws --update` compares to GitHub release tags. The `?` help
+/// Same string `myws --update` compares to GitHub release tags. The `?` help
 /// overlay paints this in the lower-right. Do not add a second version literal.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 

@@ -3156,7 +3156,7 @@ fn background_fetch_failure_starts_the_outage_not_a_status_error() {
 
 const FETCH_MS: u64 = 300_000;
 
-/// The claim as another `ws` instance in `state`'s workspace takes it:
+/// The claim as another `myws` instance in `state`'s workspace takes it:
 /// a second open of the same lock file.
 fn other_instance_claim(state: &AppState, now: u64) -> Option<BackgroundFetchClaim> {
     try_claim_background_fetch(
@@ -3348,7 +3348,7 @@ fn background_fetch_tick_skips_while_another_instance_holds_the_claim() {
     assert_eq!(state.status, "", "no status-slot error");
     assert_eq!(
         fetch_outage_toasts(&state),
-        ["git fetch: failed in another ws"]
+        ["git fetch: failed in another myws"]
     );
     assert!(capture_jobs(&mut interp, &mut state).is_empty());
 }

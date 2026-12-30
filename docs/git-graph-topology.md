@@ -1,6 +1,6 @@
 # Git graph topology
 
-Gutter painting for the workspace-status TUI (`crates/workspace-status-graph`).
+Gutter painting for the my-workspace-status TUI (`crates/workspace-status-graph`).
 
 Lane assignment, parent planning, densify-left, fixed gutter width, viewport,
 and navigation are unchanged aside from spacer skipping (below). This doc

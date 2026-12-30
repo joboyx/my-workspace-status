@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Seed a multi-repo workspace for workspace-status screenshots.
+# Seed a multi-repo workspace for my-workspace-status screenshots.
 # Safe to re-run: wipes DEST (including DEST/.remotes and DEST/.scratch) then reseeds.
 # It wipes only a missing or empty DEST, or one that holds the .ws-demo-seed
 # marker of an earlier seed. It refuses /, $HOME and its parents, this
@@ -9,7 +9,7 @@
 # Default DEST is tmp/demo-workspace under the repository root.
 #
 # Launch after seeding:
-#   cd DEST && WS_STATUS_WATCH_MS=0 WS_STATUS_FETCH_MS=0 workspace-status
+#   cd DEST && WS_STATUS_WATCH_MS=0 WS_STATUS_FETCH_MS=0 myws
 #
 # Commit timestamps are fixed in Asia/Manila (UTC+8) so the graph stays stable.
 
@@ -576,4 +576,4 @@ mkdir -p "$MERGER/.worktrees"
 git_in "$MERGER" worktree add -f -q "$MERGER/.worktrees/recon" feature/reconciliation
 
 echo "seeded $WORKSPACE"
-echo "cd $WORKSPACE && WS_STATUS_WATCH_MS=0 WS_STATUS_FETCH_MS=0 workspace-status"
+echo "cd $WORKSPACE && WS_STATUS_WATCH_MS=0 WS_STATUS_FETCH_MS=0 myws"

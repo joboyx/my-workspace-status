@@ -1,6 +1,6 @@
 ---
 name: ws-drive
-description: Drive the workspace-status TUI like a user from tmux: start an isolated run, send keys, read the screen, stop. Use when an agent must operate or inspect `ws` interactively.
+description: Drive the my-workspace-status TUI like a user from tmux: start an isolated run, send keys, read the screen, stop. Use when an agent must operate or inspect `myws` interactively.
 ---
 
 # Drive workspace-status

@@ -1068,7 +1068,7 @@ pub struct AppState {
     pub reviewed: HashSet<String>,
     pub viewed_store: ViewedStore,
     /// Save state of [`Self::viewed_store`]: the bucket as last loaded or
-    /// saved (a save writes only the delta from it, so marks another `ws`
+    /// saved (a save writes only the delta from it, so marks another `myws`
     /// process saved survive) and the save asked for or running.
     viewed_sync: StoreSync<String, String>,
     pub viewed_path: PathBuf,
@@ -5960,7 +5960,7 @@ impl AppState {
     }
 
     /// Land a store save. On success the merged bucket (with entries other
-    /// `ws` processes saved) plus the changes made since the save started
+    /// `myws` processes saved) plus the changes made since the save started
     /// becomes the in-memory store, the merged bucket the new baseline, and
     /// an ack the save carried shows. On error the status names the
     /// failure, and the baseline and the changes stay, so the next save

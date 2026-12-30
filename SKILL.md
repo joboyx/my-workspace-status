@@ -9,6 +9,7 @@ triggers:
   - 'check status'
   - 'show status'
   - 'repository status'
+  - 'myws'
   - 'ws'
 source: 'joboyx/my-workspace-status'
 ---
@@ -17,13 +18,13 @@ You are helping the user review the status of all git repositories in the curren
 
 **Your Task:**
 
-1. Run `workspace-status` to gather repository information
+1. Run `myws` to gather repository information
 2. Choose flags that match the user request
 3. Show the CLI output directly unless the user explicitly asks for extra interpretation
 
 **Instructions:**
 
-- Run `workspace-status` (short alias: `ws`) from PATH
+- Run `myws` from PATH (an install from before the rename has `workspace-status` instead)
 - **Always pass `--plain` or `--json` for agent runs.** On a TTY without one of those flags, the CLI opens an interactive TUI that waits for keyboard input and will hang the agent shell until killed. Do not rely on “non-TTY” alone — some harnesses allocate a TTY. Never use `-i` / `--tui` from an agent. One exception: agents that work on this repository drive the TUI only through `.agents/skills/ws-verify/scripts/wsctl` (or its driver `scripts/verify-tui.sh`), which runs it in an isolated tmux run. `--plain` is the human renderer. `--json` prints the same workspace snapshot. See [docs/snapshot.md](./docs/snapshot.md).
 - The CLI reads `.workspace-status-config.json` from the current workspace root; repos at or under a `hiddenPaths` entry are hidden unless `-a` or `--all` is passed; repos under an `ignoredPaths` entry are never shown (unless named on the command line)
 - Optional `defaultBranches` map (repo path → branch) overrides the default branch for classification, markers, ordering, and `--default-branch` / TUI `d`; without an entry, defaults are derived as today
@@ -68,7 +69,7 @@ The CLI produces:
 - `--default-branch`: Switch non-default branches to their default branch, then pull
 - `--plain`: Force plain text report (required for agent runs unless `--json` — avoids interactive TUI hang)
 - `--json`: Print the workspace snapshot as JSON (also disables the TUI)
-- `--update`: Print GitHub Release notes newer than this install, then run the cargo-dist updater (`workspace-status-update`). After a new install it starts the new version with the same args minus `--update` (so `ws --update` alone opens the TUI); with no new install it exits with the updater's code (humans only: a new install can open the TUI)
+- `--update`: Print GitHub Release notes newer than this install, then run the cargo-dist updater (`workspace-status-update`). After a new install it starts the new version with the same args minus `--update` (so `myws --update` alone opens the TUI); with no new install it exits with the updater's code (humans only: a new install can open the TUI)
 - `-i` / `--tui`: Force interactive TUI (humans only; never from agents)
 
 **Interactive TUI (humans only):** On a TTY (without `-v` / `-p` / `-d` / `--plain` / `--json`), the CLI opens a ratatui TUI and blocks on keyboard input. Agents must always pass `--plain` or `--json` (see Instructions). Force TUI with `-i` / `--tui` only for interactive human use.
@@ -136,4 +137,4 @@ When the right pane loads a new view, rows, or dataset (repo, pane kind, graph c
 - Search Enter-to-arm: `/` opens a query; Enter arms it so `n` / `N` step matches. Esc clears.
 
 **Your Task:**
-Run `workspace-status` with the smallest set of flags that matches the request, **always including `--plain`**, then display the output directly. Only add your own summary when the user asks for analysis instead of raw output. Skipping `--plain` on a TTY can hang the shell on the interactive TUI.
+Run `myws` with the smallest set of flags that matches the request, **always including `--plain`**, then display the output directly. Only add your own summary when the user asks for analysis instead of raw output. Skipping `--plain` on a TTY can hang the shell on the interactive TUI.

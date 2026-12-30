@@ -5,7 +5,7 @@ description: Prove a workspace-status change works. Picks the test layer that pr
 
 # Verify workspace-status
 
-`workspace-status` (`ws`) is a ratatui TUI over every git checkout under a workspace root. This skill does three things:
+my-workspace-status (`myws`) is a ratatui TUI over every git checkout under a workspace root. This skill does three things:
 
 1. It tells you which test layer proves which claim, with the exact commands.
 2. It gives a controller, [`scripts/wsctl`](scripts/wsctl), that an agent uses as a user uses a terminal: start an isolated run of the binary **of this checkout**, send keys, wait for text, read the screen, stop. Every command prints one JSON object.
@@ -142,11 +142,11 @@ $V stop "$RUN"
 | `capture <run> [name]` | Prints the screen and saves `evidence/NN-<name>.txt` plus `.ansi` (with colour). Works on a dead pane: it shows the panic text. |
 | `stop <run>` | Sends `Ctrl-c` twice, ends the tmux server of this run, copies the calls of this run and `opened.log` into `evidence/`. The run dir stays. Safe to repeat. |
 | `cli <run> -- <args>` | Runs the same binary with the same isolation, headless, in the fixture. Needs `--plain`, `--json`, `--help` or `--version`, or `doctor` as the first word (after `-C DIR` at most); refuses `--update` and `--tui` (`update` below drives the updater). stdin is `/dev/null` and stdout a file, so `doctor` asks the terminal nothing. Saves `NN-cli-*.{cmd,out,err,rc}`. |
-| `update <entry> <outcome>`, `update all` | Starts the app through an update entry path as a user does: `cli` (`ws --update -a`), `prompt` (`ws -a`, answers `y` at `Update? [y/N]`) or `dev` (`ws-dev --update -a`, a dev-marked build in `target/verify-dev`), with a fake updater that `install`s a new version, is `current` or `fail`s. Each case is a run of its own, with a **copy** of the binary, the fake updater and a fake `curl` in `<run>/bin`, and prints one `PASS` / `FAIL` line with the evidence dir; exit 1 on a FAIL. Recipes, fixture and PASS rule: [features/update.md](features/update.md). |
+| `update <entry> <outcome>`, `update all` | Starts the app through an update entry path as a user does: `cli` (`myws --update -a`), `prompt` (`myws -a`, answers `y` at `Update? [y/N]`) or `dev` (`myws-dev --update -a`, a dev-marked build in `target/verify-dev`), with a fake updater that `install`s a new version, is `current` or `fail`s. Each case is a run of its own, with a **copy** of the binary, the fake updater and a fake `curl` in `<run>/bin`, and prints one `PASS` / `FAIL` line with the evidence dir; exit 1 on a FAIL. Recipes, fixture and PASS rule: [features/update.md](features/update.md). |
 | `scenario [--reset] <forge-dir> <set>...` | Copies scenario sets into a fake forge directory. Without `--reset` the sets are **overlays** on what is there: a set replaces the files it ships and leaves the others. `--reset` first clears the scenario files (`gh/`, `glab/`; `calls.log` stays), so use it to start a run from a known state, before `launch`. Each file goes in through a temporary name and a rename, so an overlay is also the mid-run swap (a reset is not: a call in the gap finds no scenario). |
 | `calls <run>` | Prints the `gh` / `glab` calls this run made (fake forge only): the lines of `calls.log` after the ones that were there at launch. |
 
-`<run>` is the run dir that `launch` (or `wsctl start`) prints, or its id under the root. The driver runs only `target/debug/workspace-status` of the checkout it lives in, never a `ws` or `workspace-status` on `PATH` (an installed release is often older than the code under test).
+`<run>` is the run dir that `launch` (or `wsctl start`) prints, or its id under the root. The driver runs only `target/debug/workspace-status` of the checkout it lives in, never a `myws`, `ws` or `workspace-status` on `PATH` (an installed release is often older than the code under test).
 
 ### Isolation
 

@@ -28,7 +28,7 @@ fn curl_log_is_latest_only(log: &str) -> bool {
 /// Startup GitHub Release prompt on a TTY. `n` declines and opens the TUI.
 ///
 /// Docs: CLI long_about, architecture, tui-rust. A TTY launch with a
-/// newer published release asks `workspace-status <current> → 99.0.0
+/// newer published release asks `my-workspace-status <current> → 99.0.0
 /// available. Update? [y/N]` on the primary screen before the TUI. `y` runs the update (notes,
 /// then `workspace-status-update`; the `pty_update_prompt_y_*` tests).
 /// `n` / `no` open the TUI. Offline /

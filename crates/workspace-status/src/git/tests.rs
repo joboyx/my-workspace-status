@@ -89,7 +89,7 @@ fn git_process_disables_optional_locks() {
             .find(|(k, _)| *k == "GIT_OPTIONAL_LOCKS")
             .and_then(|(_, v)| v),
         Some(std::ffi::OsStr::new("0")),
-        "every ws git spawn must disable optional locks so a background poll cannot \
+        "every myws git spawn must disable optional locks so a background poll cannot \
              collide with a concurrent write on .git/index.lock"
     );
 }
@@ -689,14 +689,14 @@ fn check_may_start_refuses_new_git_once_ws_is_exiting() {
     assert!(check_may_start(false, false, Some("fetch")).is_ok());
     let err = check_may_start(true, false, Some("fetch")).unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::Interrupted);
-    assert_eq!(err.to_string(), "git fetch not started: ws is exiting");
+    assert_eq!(err.to_string(), "git fetch not started: myws is exiting");
     assert_eq!(
         check_may_start(true, false, None).unwrap_err().to_string(),
-        "git not started: ws is exiting"
+        "git not started: myws is exiting"
     );
     assert!(
         check_may_start(true, true, Some("stash")).is_ok(),
-        "a run that restores the user's work still starts while ws exits"
+        "a run that restores the user's work still starts while myws exits"
     );
     assert!(check_may_start(false, true, Some("stash")).is_ok());
 }
@@ -836,7 +836,7 @@ fn quit_during_pull_in_this_process() {
     assert_eq!(stash_count(), 0, "no auto-stash entry is left");
     // Other git is still refused.
     let refused = exec_git_checked(&["status"], &down).unwrap_err();
-    assert_eq!(refused, "git status not started: ws is exiting");
+    assert_eq!(refused, "git status not started: myws is exiting");
     let _ = fs::remove_dir_all(&root);
     let _ = fs::remove_dir_all(hang.parent().unwrap());
 }

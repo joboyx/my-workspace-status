@@ -1,8 +1,8 @@
-# workspace-status
+# my-workspace-status
 
 Git status for every repo and worktree under the current directory, in one TUI.
 
-On a TTY, `workspace-status` and `ws` open a ratatui TUI.
+On a TTY, `myws` opens a ratatui TUI.
 `--plain` prints human text. `--json` prints the same snapshot as JSON.
 `-v`, `-p`, and `-d` stay headless. A non-TTY run without those flags prints `--plain`.
 A TTY launch may ask to install a newer GitHub Release before the TUI; `--plain` / `--json` / `--update` skip that.
@@ -21,5 +21,5 @@ From git (this repository is a Cargo workspace, so name the package):
 cargo install --git https://github.com/joboyx/my-workspace-status --locked --package workspace-status
 ```
 
-GitHub Releases and `cargo install` both install `workspace-status` and `ws`.
-A GitHub Release install also includes `workspace-status-update`. `ws --update` prints GitHub Release notes since the installed version, then runs that sidecar, and starts the new version after a new install.
+GitHub Releases and `cargo install` both install `myws`, plus the old names `workspace-status` and `ws` for the same app. `ws` says to use `myws`; a later release removes it.
+A GitHub Release install also includes `workspace-status-update`. `myws --update` prints GitHub Release notes since the installed version, then runs that sidecar, and starts the new version after a new install.

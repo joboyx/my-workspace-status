@@ -216,8 +216,8 @@ pub(super) static TERMINAL_SET_UP: AtomicBool = AtomicBool::new(false);
 /// It clears [`TERMINAL_SET_UP`] only after the restore bytes are out. An
 /// exit signal that comes during the write then still finds the flag set,
 /// and its handler (`term_restore::restore_from_signal`) restores in full
-/// before the signal ends `ws`; with the flag cleared first, the signal
-/// would end `ws` part way through this restore. The panic hook and the
+/// before the signal ends `myws`; with the flag cleared first, the signal
+/// would end `myws` part way through this restore. The panic hook and the
 /// signal handler take the flag with a swap, so each of them restores at
 /// most once. A restore that overlaps this one writes the same bytes
 /// again, and each of those steps is safe to repeat.

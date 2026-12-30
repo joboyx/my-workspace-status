@@ -1,6 +1,6 @@
 # Doctor setup checkup
 
-The `:` palette row `Doctor: setup checkup` opens a dialog that checks the setup the TUI needs (`docs/configuration.md` § Doctor setup checkup). Each row has a chip (`ok`, `warn`, `fail`, or `?` for unknown), a name, and what was found; the head counts the rows as `<n> ok · <n> warn · <n> fail · <n> unknown`, or shows `checking…` while the probe runs and the terminal's answers come in (at most 200 ms). The TERMINAL group has six capability rows that ask the terminal (XTVERSION, DECRQM, kitty flags, OSC 11, DA1) and the live row `Mouse wheel (live test)`. `ws doctor` prints the same rows as plain text.
+The `:` palette row `Doctor: setup checkup` opens a dialog that checks the setup the TUI needs (`docs/configuration.md` § Doctor setup checkup). Each row has a chip (`ok`, `warn`, `fail`, or `?` for unknown), a name, and what was found; the head counts the rows as `<n> ok · <n> warn · <n> fail · <n> unknown`, or shows `checking…` while the probe runs and the terminal's answers come in (at most 200 ms). The TERMINAL group has six capability rows that ask the terminal (XTVERSION, DECRQM, kitty flags, OSC 11, DA1) and the live row `Mouse wheel (live test)`. `myws doctor` prints the same rows as plain text.
 
 Conventions and the sweep order: [README.md](README.md). The recipes launch at `160x70` so that the whole TERMINAL group is on screen. D3 and D4 also need the driver's `mouse` command (the run dir comes from `start`).
 
@@ -9,7 +9,7 @@ Two facts of the driver's private tmux server, so a reader is not confused:
 - **tmux answers the capability queries.** The TUI runs inside tmux, so tmux, not an outer terminal, answers (every capability row has the hint `Inside tmux, tmux answers for the outer terminal.`). What tmux answers depends on its version: a row is `ok` when tmux answered and `?` when it did not, never `fail`.
 - **tmux `mouse` is off there.** The `Mouse` row shows `warn` (`On, but tmux mouse is off: tmux does not forward clicks and the wheel.`). That is expected: `scripts/verify-tui.sh mouse` writes the wheel report into the pane with `send-keys`, so the app still gets it, as it gets a report from a terminal.
 
-On a build without the capability rows (a head with three counts), D1 to D4 are SKIP; on a build without `ws doctor`, D5 is SKIP (the driver refuses `doctor`, and the binary reads it as a repo filter: `Unknown repo: doctor`, exit 1).
+On a build without the capability rows (a head with three counts), D1 to D4 are SKIP; on a build without `myws doctor`, D5 is SKIP (the driver refuses `doctor`, and the binary reads it as a repo filter: `Unknown repo: doctor`, exit 1).
 
 ## D1 The palette opens the Doctor, the head has four counts
 
@@ -163,9 +163,9 @@ The last line is the fix to copy with `y`: the run is inside tmux, so it is ther
 
 **PASS:** every `wait` is ok and the five `grep` lines match their captures.
 
-## D5 `ws doctor` prints the text report and exits 0
+## D5 `myws doctor` prints the text report and exits 0
 
-`wsctl run -- doctor` runs the binary headless through the driver: stdin is `/dev/null` and stdout a file, so `ws doctor` asks the terminal nothing and cannot read the terminal size.
+`wsctl run -- doctor` runs the binary headless through the driver: stdin is `/dev/null` and stdout a file, so `myws doctor` asks the terminal nothing and cannot read the terminal size.
 
 ```bash
 WS=.agents/skills/ws-verify/scripts/wsctl
@@ -176,7 +176,7 @@ R=$($WS run -- doctor)
 echo "$R" | jq -e '.ok == true and .rc == 0'
 OUT=$(echo "$R" | jq -r .files.out)
 head -n 2 "$OUT"
-head -n 1 "$OUT" | grep -E '^Doctor · setup checkup · workspace-status v[0-9]+\.[0-9]+\.[0-9]+'
+head -n 1 "$OUT" | grep -E '^Doctor · setup checkup · my-workspace-status v[0-9]+\.[0-9]+\.[0-9]+'
 sed -n 2p "$OUT" | grep -E '^[0-9]+ ok · [0-9]+ warn · 0 fail · [0-9]+ unknown$'
 grep -A1 -F 'unknown Mouse wheel (live test)' "$OUT" | grep -F 'TUI only: open Doctor: setup checkup in the TUI and scroll once.'
 grep -A1 -F 'unknown Terminal size' "$OUT" | grep -F 'stdout is not a terminal.'
@@ -184,7 +184,7 @@ grep -A1 -F 'unknown Terminal size' "$OUT" | grep -F 'stdout is not a terminal.'
 if grep -q $'\e' "$OUT"; then echo "FAIL: escape codes in the report"; exit 1; fi
 ```
 
-Expect in `evidence/NN-clidoctor.out`: the line `Doctor · setup checkup · workspace-status v<version>`, the head `<n> ok · <n> warn · 0 fail · <n> unknown`, then the groups `TERMINAL`, `TOOLS`, `FILES`, each row as `  <status> <name>` with the why line under it. The rows that differ from the TUI:
+Expect in `evidence/NN-clidoctor.out`: the line `Doctor · setup checkup · my-workspace-status v<version>`, the head `<n> ok · <n> warn · 0 fail · <n> unknown`, then the groups `TERMINAL`, `TOOLS`, `FILES`, each row as `  <status> <name>` with the why line under it. The rows that differ from the TUI:
 
 ```text
   unknown Terminal size

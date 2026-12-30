@@ -796,8 +796,8 @@ fn group_rank(group: &PrGroup) -> u8 {
 /// [`run_title_command`] with the time limit `limit`.
 ///
 /// The command's process group sits in the exit-kill registry of git runs
-/// ([`crate::git::TrackedGroup`]) while it runs, so quitting `ws` ends a
-/// command that hangs. Once `ws` is exiting no command starts.
+/// ([`crate::git::TrackedGroup`]) while it runs, so quitting `myws` ends a
+/// command that hangs. Once `myws` is exiting no command starts.
 fn run_title_command_within(cmd: &Path, key: &str, limit: Duration) -> Option<String> {
     if crate::git::exiting() {
         return None;
